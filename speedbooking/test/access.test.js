@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clientKey, createBrake } from '../backend/access.js';
+import express from 'express';
+import { clientKey, createAccess, createBrake } from '../backend/access.js';
 import { startServer, startServices, trip } from './helpers.js';
 
 const PASSWORD = 'nur-fuer-den-test-1';
@@ -155,6 +156,21 @@ test('a flood of guesses does not lock out a browser that was logged in before',
   assert.equal((await login(app, PASSWORD, { ...from('203.0.113.77'), Cookie: mark })).status, 429, 'five guesses per known browser');
 }, { env: { TUNNEL_PEERS: '127.0.0.1' } }));
 
+test('the mark of a known browser expires on the server', async () => {
+  let t = Date.now();
+  const app = express().use(createAccess({ password: PASSWORD, secret: Buffer.alloc(32, 1), loginPage: '{{message}}', brake: createBrake({ overall: 1, now: () => t }), now: () => t }));
+  const server = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const send = (password, Cookie) => login({ external: `http://127.0.0.1:${server.address().port}` }, password, Cookie && { Cookie });
+  try {
+    const mark = (await send(PASSWORD)).headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.includes('-device='));
+    await send('falsch');
+    assert.equal((await send(PASSWORD, mark)).status, 303);
+    t += 366 * 86400000;
+    await send('falsch');
+    assert.equal((await send(PASSWORD, mark)).status, 429);
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
 test('the brake: window, overall limit, one IPv6 line is one client', () => {
   let t = 0;
   const b = createBrake({ perClient: 2, overall: 4, window: 60000, now: () => t });
@@ -163,6 +179,9 @@ test('the brake: window, overall limit, one IPv6 line is one client', () => {
   assert.equal(b.blocked('b'), 0);
   b.failed('b'); b.failed('c');
   assert.ok(b.blocked('d') > 0, 'overall limit');
+  assert.equal(b.blocked('k1', true), 0, 'known devices are not affected');
+  for (const k of ['k1', 'k2', 'k3', 'k4']) b.failed(k, true);
+  assert.ok(b.blocked('k5', true) > 0, 'but have an overall limit too');
   t = 60001;
   assert.equal(b.blocked('a'), 0);
   assert.equal(clientKey('2001:db8:1:2::1'), clientKey('2001:db8:1:2:ffff::9'));

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import { allowanceDays, chooseHotel, dailyRate } from '../backend/costs.js';
 import { readTrip } from '../backend/input.js';
 import { crow, planTrip } from '../backend/planner.js';
-import { SourceError, readFlight, readHotel, readItinerary } from '../backend/sources.js';
-import { GRAZ, HAMBURG, fakeFlights, fakeHotels, fakeItineraries, trip } from './helpers.js';
+import { SourceError, createSources, readFlight, readHotel, readItinerary, readPlace } from '../backend/sources.js';
+import { GRAZ, HAMBURG, fakeFlights, fakeHotels, fakeItineraries, startServices, trip } from './helpers.js';
 
 const airports = JSON.parse(fs.readFileSync(new URL('../backend/data/airports.json', import.meta.url)));
 const from = { ...GRAZ, town: 'Graz', country: 'AT' }, to = { ...HAMBURG, town: 'Hamburg', country: 'DE' };
@@ -126,11 +126,36 @@ test('without a key or with a failing search: calculated with the limit, marked 
 test('town and country, also from places saved by older versions', () => {
   const read = p => { const { town, country } = readTrip(trip({ to: { ...HAMBURG, ...p } })).to; return [town, country]; };
   assert.deepEqual(read({ town: 'Hamburg', country: 'DE' }), ['Hamburg', 'DE']);
-  assert.deepEqual(read({ detail: '20095 Hamburg, DE' }), ['Hamburg', 'DE']);
-  assert.deepEqual(read({ detail: 'Somestreet 1, SW1A 2DN London, GB' }), ['London', 'GB']);
-  assert.deepEqual(read({ type: 'PLACE', name: 'Hamburg', detail: 'DE' }), ['Hamburg', 'DE']);
-  assert.deepEqual(read({ type: 'ADDRESS', name: 'Hofgasse', detail: 'DE' }), ['', 'DE'], 'never a street');
+  assert.deepEqual(read({ detail: 'Somestreet 1, 20095 Hamburg, DE' }), ['Hamburg', 'DE']);
   assert.deepEqual(read({ town: { x: 1 }, country: 'xx', detail: 5 }), ['', '']);
+});
+
+test('no street and no company name ever reaches the hotel search', async () => {
+  const services = await startServices();
+  const src = createSources({ serpapiKey: 'x', urls: { transitous: services.url, osrm: services.url, serpapi: services.url } });
+  const raw = { lat: HAMBURG.lat, lon: HAMBURG.lon, tz: HAMBURG.tz, country: 'DE' };
+  const city = [{ name: 'Hamburg', adminLevel: 8, default: true }];
+  const search = async to => {
+    services.requests.length = 0;
+    const p = await planTrip(readTrip(trip({ from, to, start: trip().start.replace('T13', 'T08') })), src, airports);
+    return [p.hotel, services.requests.filter(r => r.query.engine === 'google_hotels').map(r => r.query.q)];
+  };
+  try {
+    for (const place of [
+      readPlace({ ...raw, type: 'PLACE', name: 'Firma Muster', street: 'Hofgasse', houseNumber: '12' }), // fresh, no town
+      { ...HAMBURG, type: 'PLACE', name: 'Firma Muster', detail: 'Hofgasse 12, DE' }, // saved by an older version
+      { ...HAMBURG, type: 'PLACE', name: 'Praxis Dr. Muster', detail: 'DE' },
+      readPlace({ ...raw, type: 'PLACE', name: 'Praxis Dr. Muster' })
+    ]) {
+      const [hotel, asked] = await search(place);
+      assert.deepEqual(asked, [], place.name);
+      assert.equal(hotel.reason, 'town');
+    }
+    const [, asked] = await search(readPlace({ ...raw, type: 'PLACE', name: 'Firma Muster', street: 'Hofgasse', houseNumber: '12', areas: city }));
+    assert.deepEqual(asked, ['Hotels in Hamburg, DE']);
+    const [, again] = await search(readPlace({ ...raw, type: 'PLACE', name: 'Hamburg', areas: city }));
+    assert.deepEqual(again, [], 'the same search comes from memory');
+  } finally { await services.stop(); }
 });
 
 test('unusable hotels are skipped', () => {

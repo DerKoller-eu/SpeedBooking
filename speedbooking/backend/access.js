@@ -42,18 +42,20 @@ export function clientKey(ip) {
 // Counts wrong passwords per client and overall. The overall limit stops guessing from many addresses.
 export function createBrake({ perClient = 5, overall = 100, window = 15 * MINUTE, now = Date.now } = {}) {
   const clients = new Map();
-  let all = [];
+  let all = [], allKnown = [];
   const recent = list => list.filter(t => t > now() - window);
   const wait = (list, max) => (list.length < max ? 0 : Math.ceil((list[list.length - max] + window - now()) / MINUTE));
   return {
     // Minutes until the next try, 0 = allowed
-    // A known device only answers for itself, so a flood of guesses cannot lock its owner out
+    // Known devices have an overall limit of their own, so a flood of guesses cannot lock their owner out
     blocked(key, known = false) {
       all = recent(all);
-      return Math.max(wait(recent(clients.get(key) ?? []), perClient), known ? 0 : wait(all, overall));
+      allKnown = recent(allKnown);
+      return Math.max(wait(recent(clients.get(key) ?? []), perClient), wait(known ? allKnown : all, overall));
     },
     failed(key, known = false) {
-      if (!known) all = [...recent(all), now()];
+      if (known) allKnown = [...recent(allKnown), now()];
+      else all = [...recent(all), now()];
       for (const [k, list] of clients) if (!recent(list).length) clients.delete(k);
       clients.set(key, [...recent(clients.get(key) ?? []), now()]);
     },
@@ -69,7 +71,11 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
   // Marks a browser that has logged in before. It opens nothing, it only gets its own count of wrong
   // passwords. Its key leaves out the password, so the mark survives a new one.
   const deviceKey = createHmac('sha256', secret).update('speedbooking device mark').digest();
-  const signDevice = id => createHmac('sha256', deviceKey).update(id).digest('base64url');
+  const signDevice = text => createHmac('sha256', deviceKey).update(text).digest('base64url');
+  const markDevice = id => {
+    const text = `${now() + DEVICE_DAYS * 24 * 60 * MINUTE}.${id}`;
+    return `${text}.${signDevice(text)}`;
+  };
 
   const issue = () => {
     const text = `${now() + DAYS * 24 * 60 * MINUTE}.${randomBytes(16).toString('base64url')}`;
@@ -99,8 +105,8 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
   };
   // The id of a browser with a valid mark, or null
   const deviceOf = req => {
-    const m = /^([\w-]{22})\.([\w-]{43})$/.exec(cookieOf(req, DEVICE) ?? '');
-    return m && same(m[2], signDevice(m[1])) ? m[1] : null;
+    const m = /^(\d{1,16})\.([\w-]{22})\.([\w-]{43})$/.exec(cookieOf(req, DEVICE) ?? '');
+    return m && same(m[3], signDevice(`${m[1]}.${m[2]}`)) && Number(m[1]) > now() ? m[2] : null;
   };
   const setCookie = (req, res, which, value, maxAge) => res.append('Set-Cookie',
     `${cookieName(req, which)}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${isHttps(req) ? '; Secure' : ''}`);
@@ -141,7 +147,7 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
     brake.succeeded(client);
     const id = device ?? randomBytes(16).toString('base64url');
     setCookie(req, res, COOKIE, issue(), DAYS * 24 * 60 * 60);
-    setCookie(req, res, DEVICE, `${id}.${signDevice(id)}`, DEVICE_DAYS * 24 * 60 * 60);
+    setCookie(req, res, DEVICE, markDevice(id), DEVICE_DAYS * 24 * 60 * 60);
     res.redirect(303, '/');
   });
 

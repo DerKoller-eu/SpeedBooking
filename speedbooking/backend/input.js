@@ -28,14 +28,14 @@ export function readConfig(o) {
   };
 }
 
-// Town and country, for hotels and daily allowances. Places saved by versions before 202612231000 only have
-// them in the description: "Street 1, 8010 Graz, AT"
+// Town and country, for hotels and daily allowances. The town goes to an outside service, so it is only taken
+// from where no street or company name can be: `town` comes from the areas in readPlace. Places saved by versions
+// before 202612231000 lack it; there only "8010 Graz" with a postcode counts. In doubt it stays empty.
 function region(p) {
   const parts = typeof p.detail === 'string' ? p.detail.slice(0, 300).split(', ') : [];
   const last = /^[A-Z]{2}$/.test(parts.at(-1)) ? parts.pop() : '';
-  const country = /^[A-Z]{2}$/.test(p.country) ? p.country : last;
-  const town = typeof p.town === 'string' && p.town ? p.town : (parts.at(-1) ?? '').replace(/^[\dA-Z -]*\d\S* ?/, '');
-  return { town: (town || (p.type === 'PLACE' ? p.name : '')).slice(0, 80), country };
+  const town = typeof p.town === 'string' ? p.town : /^\d{4,5} (\D+)$/.exec(parts.at(-1) ?? '')?.[1] ?? '';
+  return { town: town.slice(0, 80), country: /^[A-Z]{2}$/.test(p.country) ? p.country : last };
 }
 
 function place(p, which) {
