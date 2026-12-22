@@ -67,7 +67,8 @@ app.get('/api/places', limit(120, 60000), async (req, res) => {
 app.post('/api/plan', limit(6, 60000), express.json({ limit: '10kb' }), async (req, res) => {
   const { costs, ...plan } = await planTrip(readTrip(req.body), src, airports, planner);
   const id = randomUUID();
-  plans.set(id, { costs, until: Date.now() + PLAN_AGE });
+  plans.set(id, { costs });
+  setTimeout(() => plans.delete(id), PLAN_AGE).unref();
   while (plans.size > 50) plans.delete(plans.keys().next().value);
   res.json({ id, ...plan });
 });
@@ -76,7 +77,7 @@ app.post('/api/plan', limit(6, 60000), express.json({ limit: '10kb' }), async (r
 const PLAN_AGE = 6 * 3600000, plans = new Map();
 app.post('/api/costs', limit(20, 60000), express.json({ limit: '1kb' }), async (req, res) => {
   const plan = plans.get(req.body?.id);
-  if (!plan || plan.until < Date.now()) return res.status(404).json({ error: 'Diese Suche ist nicht mehr gespeichert. Bitte suche noch einmal.' });
+  if (!plan) return res.status(404).json({ error: 'Diese Suche ist nicht mehr gespeichert. Bitte suche noch einmal.' });
   plan.answer ??= plan.costs();
   const forget = () => { plan.answer = null; };
   try {

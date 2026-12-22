@@ -36,6 +36,8 @@ function cache(ttl, max = 500) {
     const value = load();
     map.delete(key);
     map.set(key, { value, until: Date.now() + ttl });
+    // Also gone from memory when nobody asks again
+    setTimeout(() => { if (map.get(key)?.value === value) map.delete(key); }, ttl).unref();
     if (map.size > max) map.delete(map.keys().next().value);
     value.catch(() => { if (map.get(key)?.value === value) map.delete(key); });
     return value;
