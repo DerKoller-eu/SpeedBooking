@@ -54,7 +54,9 @@ button { cursor: pointer; }
   background: #fff; color: #16181d; border: 2px solid var(--on-sign); border-radius: 6px; -webkit-appearance: none; appearance: none;
   color-scheme: light; text-align: left;
 }
-.field input::-webkit-date-and-time-value { text-align: left; }
+/* As a block, iOS would put the date at the top of the field */
+.field input[type="datetime-local"] { display: flex; align-items: center; }
+.field input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .field input::placeholder { color: #69717b; opacity: 1; }
 .place input { padding-right: 58px; text-overflow: ellipsis; }
 #swap {
@@ -81,6 +83,11 @@ button { cursor: pointer; }
 .place li[aria-selected="true"] { background: #fff0bd; }
 .place li span { font-size: 0.882rem; color: #545c66; }
 .place li.empty { cursor: default; color: #545c66; }
+
+/* ---------- Login from outside Home Assistant ---------- */
+.login { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; }
+.login p { margin-bottom: 14px; }
+.login .problem { margin: 0 0 14px; }
 
 /* ---------- Results ---------- */
 main { padding: 0 16px; }
@@ -141,6 +148,7 @@ details h4 { margin: 10px 0 4px; font-size: 1rem; font-weight: 700; }
 
 footer { padding: 28px 16px 24px; font-size: 0.824rem; color: var(--soft); }
 footer a { color: inherit; }
+#logout { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; }
 
 /* ---------- Diagnosis ---------- */
 .check { padding: 28px 16px 0; }

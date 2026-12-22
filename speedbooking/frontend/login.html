@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>SpeedBooking</title>
+  <link rel="stylesheet" href="/style.css?v={{version}}">
+</head>
+<body>
+  <form class="sign login" method="post" action="/login">
+    <h1>SpeedBooking</h1>
+    {{message}}
+    <div class="field">
+      <label for="password">Passwort</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    </div>
+    <button type="submit" id="go">Anmelden</button>
+  </form>
+</body>
+</html>

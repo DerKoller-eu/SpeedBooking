@@ -84,15 +84,19 @@ export async function startServices() {
 }
 
 // Starts backend/server.js on a free port. options = what Home Assistant writes to /data/options.json
-export async function startServer({ env = {}, options = {} } = {}) {
+export async function startServer({ env = {}, options = {}, secretDir } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'speedbooking-test-'));
+  secretDir ??= dir;
   const optionsFile = path.join(dir, 'options.json');
   fs.writeFileSync(optionsFile, JSON.stringify(options));
-  const probe = http.createServer();
-  const port = new URL(await listen(probe)).port;
-  await new Promise(r => probe.close(r));
+  const freePort = async () => {
+    const probe = http.createServer(), port = new URL(await listen(probe)).port;
+    await new Promise(r => probe.close(r));
+    return port;
+  };
+  const port = await freePort(), externalPort = await freePort();
   const child = spawn(process.execPath, ['backend/server.js'], {
-    cwd: ROOT, env: { PATH: process.env.PATH, NODE_ENV: 'production', PORT: port, OPTIONS_FILE: optionsFile, ...env }
+    cwd: ROOT, env: { PATH: process.env.PATH, NODE_ENV: 'production', PORT: port, OPTIONS_FILE: optionsFile, EXTERNAL_PORT: externalPort, SECRET_FILE: path.join(secretDir, 'session-secret'), ...env }
   });
   let output = '';
   await new Promise((resolve, reject) => {
@@ -104,7 +108,7 @@ export async function startServer({ env = {}, options = {} } = {}) {
   });
   const base = `http://127.0.0.1:${port}`;
   return {
-    base, output: () => output,
+    base, external: `http://127.0.0.1:${externalPort}`, output: () => output,
     get: p => fetch(base + p),
     plan: body => fetch(`${base}/api/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     check: () => fetch(`${base}/api/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),

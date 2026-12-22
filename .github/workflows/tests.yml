@@ -56,3 +56,20 @@ jobs:
           uid=$(docker exec app sh -c 'cat /proc/1/task/*/status' | awk '/^Uid/{print $2, $3, $4, $5}' | sort -u)
           echo "uid: $uid"
           test "$uid" = "1000 1000 1000 1000"
+      - name: Without a password the second port stays closed
+        run: |
+          docker port app
+          if docker exec app wget -q -O- http://127.0.0.1:28650/ 2>&1 | grep -v "refused"; then exit 1; fi
+      - name: With a password it asks for it
+        run: |
+          mkdir data2
+          echo '{"external_password":"only-for-this-test"}' > data2/options.json
+          sudo chown -R root:root data2 && sudo chmod 600 data2/options.json
+          docker run -d --name app2 -v "$PWD/data2:/data" speedbooking:ci
+          for i in $(seq 1 20); do docker logs app2 2>&1 | grep -q "is running" && break; sleep 1; done
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' app2)
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          test "$(code http://$ip:28650/api/info)" = 401
+          test "$(code -d password=only-for-this-test http://$ip:28650/login)" = 303
+          test "$(code http://$ip:8099/api/info)" = 403
+          test "$(sudo stat -c '%U %a' data2/session-secret)" = "root 600"

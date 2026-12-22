@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { readConfig, readTrip, InputError } from './input.js';
 import { createSources, SourceError } from './sources.js';
 import { planTrip } from './planner.js';
+import { MIN_PASSWORD, createAccess, loadSecret } from './access.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const frontend = path.join(root, 'frontend');
@@ -13,34 +14,27 @@ const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const version = fs.readFileSync(path.join(root, 'config.yaml'), 'utf8').match(/^version:\s*["']?([^"'\s]+)/m)?.[1] ?? 'dev';
 const airports = readJson(path.join(root, 'backend/data/airports.json'));
 const optionsFile = process.env.OPTIONS_FILE ?? '/data/options.json';
-const { serpapiKey, planner } = readConfig(fs.existsSync(optionsFile) ? readJson(optionsFile) : {});
+const { serpapiKey, planner, password } = readConfig(fs.existsSync(optionsFile) ? readJson(optionsFile) : {});
 const urls = Object.fromEntries(Object.entries({
   transitous: process.env.TRANSITOUS_URL, osrm: process.env.OSRM_URL, serpapi: process.env.SERPAPI_URL
 }).filter(([, v]) => v));
 const src = createSources({ version, serpapiKey, urls });
 
-const app = express();
-app.disable('x-powered-by');
+// Access from outside: off without a password, refused if it is too easy to guess
+const external = !password ? 'off' : password.length < MIN_PASSWORD ? 'short' : 'on';
 
-// Only the Home Assistant Ingress proxy may connect (set in run.sh). It has already checked the login;
-// other containers in the same network have not. Unset = local development, see app.listen.
-const allowed = (process.env.ALLOWED_PROXY_IPS ?? '').split(',').map(s => s.trim()).filter(Boolean);
-app.use((req, res, next) => {
-  // The socket address, because X-Forwarded-For can be forged
-  const remote = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-  if (!allowed.length || allowed.includes(remote)) return next();
-  res.status(403).json({ error: 'Zugriff nur über Home Assistant.' });
-});
+// The app itself, the same behind both entrances
+const app = express.Router();
 
-app.use((req, res, next) => {
+function securityHeaders(req, res, next) {
   res.set({
-    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store'
   });
   next();
-});
+}
 
 // Caps the load on the free services, also if a page or script runs wild
 function limit(max, windowMs) {
@@ -52,7 +46,7 @@ function limit(max, windowMs) {
   };
 }
 
-app.get('/api/info', (req, res) => res.json({ version, flights: !!src.flights }));
+app.get('/api/info', (req, res) => res.json({ version, flights: !!src.flights, external, viaPassword: req.app === outside }));
 
 // Shows which outside service answers. Needs no input and reveals neither key nor searches.
 app.post('/api/check', limit(3, 60000), express.json({ limit: '1kb' }), async (req, res) => {
@@ -75,6 +69,7 @@ app.post('/api/plan', limit(6, 60000), express.json({ limit: '10kb' }), async (r
 
 const page = fs.readFileSync(path.join(frontend, 'index.html'), 'utf8').replaceAll('{{version}}', encodeURIComponent(version));
 app.get('/', (req, res) => res.type('html').send(page));
+app.get('/login.html', (req, res) => res.redirect(303, './'));
 app.use(express.static(frontend, { index: false, cacheControl: false }));
 app.use((req, res) => res.status(404).json({ error: 'Nicht gefunden' }));
 
@@ -91,10 +86,49 @@ app.use((err, req, res, next) => {
 });
 
 // Without the proxy check only this computer may connect
-app.listen(process.env.PORT ?? 8099, allowed.length ? '0.0.0.0' : '127.0.0.1', () => {
-  dropRoot();
-  console.log(`SpeedBooking ${version} is running (flights: ${src.flights ? 'on' : 'no key'})`);
+// Entrance 1, Home Assistant Ingress: only the Ingress proxy may connect (set in run.sh). It has already
+// checked the login; other containers in the same network have not. Unset = local development, see `host`.
+const allowed = (process.env.ALLOWED_PROXY_IPS ?? '').split(',').map(s => s.trim()).filter(Boolean);
+const inside = entrance();
+inside.use((req, res, next) => {
+  // The socket address, because X-Forwarded-For can be forged
+  const remote = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+  if (!allowed.length || allowed.includes(remote)) return next();
+  res.status(403).json({ error: 'Zugriff nur über Home Assistant.' });
 });
+inside.use(app);
+
+// Entrance 2, its own port with a password. Without a valid password nothing listens there.
+const outside = entrance();
+if (external === 'on') {
+  outside.use((req, res, next) => { res.set('X-Frame-Options', 'DENY'); next(); });
+  outside.use(createAccess({
+    password,
+    secret: loadSecret(process.env.SECRET_FILE ?? '/data/session-secret'),
+    loginPage: fs.readFileSync(path.join(frontend, 'login.html'), 'utf8').replaceAll('{{version}}', encodeURIComponent(version)),
+    tunnelPeers: (process.env.TUNNEL_PEERS ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  }));
+  outside.use(app);
+} else if (external === 'short') {
+  console.warn(`External access stays off: the password needs at least ${MIN_PASSWORD} characters`);
+}
+
+function entrance() {
+  const e = express();
+  e.disable('x-powered-by');
+  e.use(securityHeaders);
+  return e;
+}
+
+// Without the proxy check only this computer may connect
+const host = allowed.length ? '0.0.0.0' : '127.0.0.1';
+const listen = (server, port) => new Promise((resolve, reject) => {
+  server.listen(port, host, err => (err ? reject(err) : resolve()));
+});
+await listen(inside, process.env.PORT ?? 8099);
+if (external === 'on') await listen(outside, process.env.EXTERNAL_PORT ?? 28650);
+dropRoot();
+console.log(`SpeedBooking ${version} is running (flights: ${src.flights ? 'on' : 'no key'}, external access: ${external})`);
 
 // Only root may read the options file. Everything after that runs as an ordinary user.
 function dropRoot() {

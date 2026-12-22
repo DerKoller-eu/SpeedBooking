@@ -16,6 +16,8 @@ Dieses Repo ist öffentlich. Keine Schlüssel, Tokens, Adressen oder persönlich
 - `backend/planner.js`: Routensuche und Rangliste. Kennt weder Netz noch Oberfläche, alle Annahmen stehen in `DEFAULTS`.
 - `backend/sources.js`: einziger Zugang zu fremden Diensten, mit Zwischenspeicher und Abfragegrenzen.
 - `backend/input.js`: prüft Optionen und Eingaben. `backend/server.js`: HTTP, Schutz, Ingress.
+- `backend/access.js`: Zugang von außen (Port 28650) mit Passwort, Cookie und Sperre. Der Ingress-Zugang (8099) läuft als eigener
+  Eingang daran vorbei. Beide teilen sich in `server.js` dieselbe App. Neue Routen gehören dorthin, nie direkt an einen Eingang.
 - `backend/time.js`: Zeitzonen. Gerechnet wird in UTC, angezeigt in Ortszeit.
 - `frontend/`: ohne Framework und Build-Schritt. Relative Adressen verwenden (Ingress), kein `innerHTML`, keine Inline-Styles (CSP).
 - `test/helpers.js`: Nachbauten aller Dienste. Tests greifen nie auf echte Dienste zu.
@@ -26,5 +28,5 @@ Dieses Repo ist öffentlich. Keine Schlüssel, Tokens, Adressen oder persönlich
 - OSRM bei FOSSGIS: höchstens eine Abfrage pro Sekunde.
 - SerpApi: 250 Suchen im Monat frei. Eine Reise braucht zwei bis vier.
 
-Die App braucht keine Rechte in Home Assistant (`homeassistant_api`, `ports`, `map`). Ein Test wacht darüber.
+Die App braucht keine Rechte in Home Assistant (`homeassistant_api`, `map`), und Port 28650 bleibt in `config.yaml` auf `null`. Ein Test wacht darüber.
 Code-Beiträge anderer nur nach Absprache annehmen, damit eine zweite, kommerzielle Lizenz möglich bleibt.

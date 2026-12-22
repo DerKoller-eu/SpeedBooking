@@ -2,6 +2,9 @@ configuration:
   serpapi_key:
     name: SerpApi key (optional)
     description: Needed for real flight times. Free account at serpapi.com. Without a key the app only shows estimated flight routes.
+  external_password:
+    name: Password for external access (optional)
+    description: At least 12 characters. Opens port 28650 with a login, for example for a Cloudflare tunnel. Empty = no access outside Home Assistant. The sidebar never needs a password.
   appointment_buffer:
     name: Buffer before the appointment (minutes)
     description: How long before the start you want to be there.
@@ -14,3 +17,5 @@ configuration:
   latest_return:
     name: Latest return (HH:MM)
     description: If you got home later, the app plans the return for the next day.
+network:
+  28650/tcp: Access with a password. Only set it to reach the port directly in your home network. Not needed for cloudflared running as a Home Assistant app.

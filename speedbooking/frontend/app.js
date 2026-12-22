@@ -19,6 +19,8 @@ async function api(path, options) {
     throw new Error('Die App ist nicht erreichbar. Prüfe die Verbindung zu Home Assistant.');
   }
   const body = await res.json().catch(() => null);
+  // Only outside Home Assistant: the login has expired, the page shows the password field again
+  if (res.status === 401) location.reload();
   if (!res.ok) throw new Error(body?.error ?? `Die App meldet Fehler ${res.status}.`);
   return body;
 }
@@ -193,8 +195,8 @@ function option(o, first, scale, zones) {
     way('Hin', o.out, 'out', scale, zones.from, zones.to),
     way('Zurück', o.back, 'back', scale, zones.to, zones.from),
     nights.length > 0 && el('p', { class: 'remark' }, `Mit Übernachtung: ${nights.join(', ')}`),
-    o.out.wait >= 10 && el('p', { class: 'remark' }, `${duration(o.out.wait)} früher am Ziel als nötig, mitgezählt`),
-    o.back.wait >= 10 && el('p', { class: 'remark' }, `${duration(o.back.wait)} Wartezeit vor der Rückreise, mitgezählt`),
+    o.out.wait > 0 && el('p', { class: 'remark' }, `${duration(o.out.wait)} früher am Ziel als nötig, mitgezählt`),
+    o.back.wait > 0 && el('p', { class: 'remark' }, `${duration(o.back.wait)} Wartezeit vor der Rückreise, mitgezählt`),
     el('details', {}, el('summary', {}, 'Ablauf anzeigen'),
       el('h4', {}, `Hin, ${day(o.out.dep, zones.from)}`), steps(o.out.steps, zones, 'out'),
       el('h4', {}, `Zurück, ${day(o.back.dep, zones.to)}`),
@@ -213,7 +215,7 @@ function way(name, w, dir, scale, tzStart, tzEnd) {
   }));
   band.style.width = `${total / scale * 100}%`;
   return el('div', { class: 'way' },
-    el('p', {}, el('span', {}, `${name} ${day(w.dep, tzStart)}, ${clock(w.dep, tzStart)} – ${clock(w.arr, tzEnd)}`), el('span', {}, `${brief(w.min + w.wait)}`)), band);
+    el('p', {}, el('span', {}, `${name} ${day(w.dep, tzStart)}, ${clock(w.dep, tzStart)} – ${clock(w.arr, tzEnd)}`), el('span', {}, brief(w.min))), band);
 }
 
 // Local time switches with the first flight, otherwise at the arrival
@@ -250,4 +252,14 @@ defaultDates();
 lastStart = Date.parse($('start').value);
 const last = store.get('last');
 if (last?.from && last?.to) { fields.from.choose(last.from); fields.to.choose(last.to); }
-api('info').then(i => { $('version').textContent = `Version ${i.version}`; }).catch(() => {});
+api('info').then(i => {
+  $('version').textContent = `Version ${i.version}`;
+  $('logout-line').hidden = !i.viaPassword;
+  $('external').hidden = i.external !== 'short';
+  $('external').textContent = 'Der Zugriff von außen ist aus: Das Passwort in der App-Konfiguration braucht mindestens 12 Zeichen.';
+}).catch(() => {});
+$('logout').addEventListener('click', async () => {
+  await fetch('./logout', { method: 'POST' }).catch(() => {});
+  try { for (const k of ['recent', 'last']) localStorage.removeItem(`speedbooking.${k}`); } catch { /* storage blocked */ }
+  location.reload();
+});

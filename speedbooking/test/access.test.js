@@ -1,0 +1,149 @@
+// The second entrance: password, cookie, brake. The Ingress entrance must stay separate.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { clientKey, createBrake } from '../backend/access.js';
+import { startServer, startServices, trip } from './helpers.js';
+
+const PASSWORD = 'nur-fuer-den-test-1';
+const HTTPS = { 'X-Forwarded-Proto': 'https' };
+let services;
+before(async () => { services = await startServices(); });
+after(() => services.stop());
+
+const run = async (options, job, extra = {}) => {
+  const app = await startServer({ options: { external_password: PASSWORD, ...options }, ...extra, env: { ...services.env, ...extra.env } });
+  try { return await job(app); } finally { await app.stop(); }
+};
+const login = (app, password, headers = {}) => fetch(`${app.external}/login`, {
+  method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams({ password })
+});
+const cookieOf = res => res.headers.get('set-cookie')?.split(';')[0];
+const info = (app, cookie, headers = {}) => fetch(`${app.external}/api/info`, { headers: { ...(cookie && { Cookie: cookie }), ...headers } });
+
+test('without a password, or with a short one, nothing listens on the port', async () => {
+  for (const [external_password, state] of [['', 'off'], ['kurz', 'short'], ['elf-zeichen', 'short']]) {
+    await run({ external_password }, async app => {
+      await assert.rejects(fetch(app.external), /fetch failed/);
+      assert.equal((await (await app.get('/api/info')).json()).external, state);
+    });
+  }
+});
+
+test('nothing but the login page is visible without a login', () => run({}, async app => {
+  const page = await fetch(app.external);
+  assert.equal(page.status, 401);
+  assert.match(await page.text(), /type="password"/);
+  for (const p of ['/api/info', '/api/places?text=haupt', '/API/info', '/api', '//api/info']) {
+    assert.ok([303, 401].includes((await fetch(app.external + p, { redirect: 'manual' })).status), p);
+  }
+  for (const p of ['/app.js', '/index.html', '/login.html', '/style.css/', '/%61pp.js', '/STYLE.css']) {
+    assert.notEqual((await fetch(app.external + p, { redirect: 'manual' })).status, 200, p);
+  }
+  for (const p of ['/api/plan', '/api/check', '/logout']) {
+    const res = await fetch(app.external + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip()) });
+    assert.equal(res.status, 401, p);
+  }
+  // Pretending to be Home Assistant or already checked does not help
+  for (const h of ['X-Forwarded-For', 'X-Real-IP', 'CF-Connecting-IP']) assert.equal((await info(app, null, { [h]: '172.30.32.2' })).status, 401);
+  for (const h of [{ 'X-Ingress-Path': '/api/hassio_ingress/x' }, { 'X-Remote-User-Id': '1' }]) assert.equal((await info(app, null, h)).status, 401);
+  assert.equal((await fetch(`${app.external}/style.css`)).status, 200);
+}));
+
+test('login gives a protected cookie that opens the app', () => run({}, async app => {
+  const res = await login(app, PASSWORD, HTTPS);
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/');
+  const cookie = res.headers.get('set-cookie');
+  assert.match(cookie, /^__Host-speedbooking=/);
+  for (const flag of ['Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) assert.ok(cookie.includes(flag), flag);
+  assert.ok(!cookie.includes(PASSWORD));
+  const answer = await info(app, cookieOf(res), HTTPS);
+  assert.equal(answer.status, 200);
+  assert.equal((await answer.json()).viaPassword, true);
+  assert.match(answer.headers.get('strict-transport-security'), /max-age/);
+  assert.equal(answer.headers.get('x-frame-options'), 'DENY');
+  assert.equal(answer.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.ok(!app.output().includes(PASSWORD));
+  // At home without HTTPS a browser would refuse a Secure cookie
+  assert.doesNotMatch((await login(app, PASSWORD)).headers.get('set-cookie'), /Secure|__Host/);
+}));
+
+test('forged, changed and expired cookies are refused', () => run({}, async app => {
+  const good = cookieOf(await login(app, PASSWORD)), [until, id, sig] = good.split('=')[1].split('.');
+  assert.equal((await info(app, good)).status, 200);
+  for (const bad of [`${Number(until) + 1}.${id}.${sig}`, `1.${id}.${sig}`, `${until}.${id}.`, `${until}.${id}.${'A'.repeat(43)}`, `${until}..`, '', 'true', 'x'.repeat(5000)]) {
+    assert.equal((await info(app, `speedbooking=${bad}`)).status, 401, bad.slice(0, 40));
+  }
+}));
+
+test('logging out ends the login on the server, not only in the browser', () => run({}, async app => {
+  const a = cookieOf(await login(app, PASSWORD)), b = cookieOf(await login(app, PASSWORD));
+  const res = await fetch(`${app.external}/logout`, { method: 'POST', headers: { Cookie: a } });
+  assert.equal(res.status, 204);
+  assert.match(res.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await info(app, a)).status, 401);
+  assert.equal((await info(app, b)).status, 200);
+}));
+
+test('a login survives a restart but not a new password', async () => {
+  const secretDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speedbooking-secret-'));
+  try {
+    const cookie = await run({}, async app => cookieOf(await login(app, PASSWORD)), { secretDir });
+    assert.equal(fs.statSync(path.join(secretDir, 'session-secret')).mode & 0o777, 0o600);
+    await run({}, async app => assert.equal((await info(app, cookie)).status, 200), { secretDir });
+    await run({ external_password: 'ein-anderes-passwort' }, async app => assert.equal((await info(app, cookie)).status, 401), { secretDir });
+  } finally { fs.rmSync(secretDir, { recursive: true }); }
+});
+
+test('guessing is stopped, also with forged addresses', () => run({}, async app => {
+  const inSession = cookieOf(await login(app, PASSWORD));
+  for (let i = 0; i < 5; i++) assert.equal((await login(app, `falsch-${i}`, { 'CF-Connecting-IP': `203.0.113.${i}`, 'X-Forwarded-For': `203.0.113.${i}` })).status, 401);
+  const res = await login(app, PASSWORD, { 'CF-Connecting-IP': '203.0.113.99' });
+  assert.equal(res.status, 429, 'even the right password has to wait');
+  assert.ok(Number(res.headers.get('retry-after')) > 0);
+  assert.equal((await info(app, inSession)).status, 200, 'who is logged in stays logged in');
+  assert.equal((await app.get('/api/info')).status, 200, 'Home Assistant is not affected');
+}));
+
+test('behind the tunnel every visitor has an own limit and only HTTPS works', () => run({}, async app => {
+  const from = ip => ({ ...HTTPS, 'CF-Connecting-IP': ip });
+  for (let i = 0; i < 5; i++) await login(app, 'falsch', from('203.0.113.1'));
+  assert.equal((await login(app, PASSWORD, from('203.0.113.1'))).status, 429);
+  assert.equal((await login(app, PASSWORD, from('203.0.113.2'))).status, 303);
+  const plain = await fetch(app.external, { redirect: 'manual', headers: { 'X-Forwarded-Proto': 'http' } });
+  assert.notEqual(plain.status, 200);
+  assert.equal((await login(app, PASSWORD, { 'X-Forwarded-Proto': 'http', 'CF-Connecting-IP': '203.0.113.3' })).status, 403);
+}, { env: { TUNNEL_PEERS: '127.0.0.1' } }));
+
+test('other websites cannot send anything', () => run({}, async app => {
+  assert.equal((await login(app, PASSWORD, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal((await login(app, PASSWORD, { 'Sec-Fetch-Site': 'same-site' })).status, 403);
+  assert.equal((await login(app, PASSWORD, { 'Sec-Fetch-Site': 'same-origin' })).status, 303);
+}));
+
+test('odd login requests do not crash', () => run({}, async app => {
+  const send = (type, body) => fetch(`${app.external}/login`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': type }, body });
+  assert.equal((await send('application/x-www-form-urlencoded', 'password=a&password=b')).status, 401);
+  assert.equal((await send('application/json', '{"password":["x"]}')).status, 401);
+  assert.equal((await send('application/x-www-form-urlencoded', `password=${'x'.repeat(5000)}`)).status, 413);
+  assert.equal((await info(app)).status, 401);
+}));
+
+test('the brake: window, overall limit, one IPv6 line is one client', () => {
+  let t = 0;
+  const b = createBrake({ perClient: 2, overall: 4, window: 60000, now: () => t });
+  b.failed('a'); b.failed('a');
+  assert.ok(b.blocked('a') > 0);
+  assert.equal(b.blocked('b'), 0);
+  b.failed('b'); b.failed('c');
+  assert.ok(b.blocked('d') > 0, 'overall limit');
+  t = 60001;
+  assert.equal(b.blocked('a'), 0);
+  assert.equal(clientKey('2001:db8:1:2::1'), clientKey('2001:db8:1:2:ffff::9'));
+  assert.notEqual(clientKey('2001:db8:1:2::1'), clientKey('2001:db8:1:3::1'));
+  assert.equal(clientKey('::ffff:192.0.2.1'), '192.0.2.1');
+  assert.equal(clientKey('unsinn'), 'unknown');
+});

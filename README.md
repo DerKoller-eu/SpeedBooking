@@ -44,7 +44,7 @@ Die App hält die Grenzen dieser Dienste ein, merkt sich Antworten und nennt die
 ## Datenschutz und Sicherheit
 
 - Adressen gehen schon beim Tippen an Transitous, bei der Suche auch die Reisezeit. OSRM bekommt die Koordinaten. SerpApi erhält nur mit eingetragenem Schlüssel Flughäfen und Datum und fragt damit Google Flights ab. Alle sehen deine öffentliche IP-Adresse. Was sie speichern, steht in der [Anleitung](speedbooking/DOCS.md#datenschutz).
-- Erreichbar ist die App nur über die Anmeldung von Home Assistant. Sie öffnet keinen eigenen Port und hat keinen Zugriff auf deine Geräte, Dateien oder die Home-Assistant-API.
+- Erreichbar ist die App über die Anmeldung von Home Assistant. Auf Wunsch gibt es einen zweiten Zugang [mit Passwort](speedbooking/DOCS.md#zugriff-von-außen), er ist ab Werk aus. Die App hat keinen Zugriff auf deine Geräte, Dateien oder die Home-Assistant-API.
 - Zuletzt gesuchte Orte liegen nur in deinem Browser.
 
 Sicherheitslücke gefunden? Siehe [SECURITY.md](SECURITY.md).

@@ -1,5 +1,5 @@
 name: "SpeedBooking"
-version: "202612230005"
+version: "202612230115"
 slug: "speedbooking"
 description: "Findet die schnellste Route von Tür zu Tür: Auto, Bahn, Flug und die letzte Meile."
 url: "https://github.com/DerKoller-eu/SpeedBooking"
@@ -13,6 +13,10 @@ ingress: true
 ingress_port: 8099
 panel_icon: "mdi:map-clock-outline"
 panel_title: "SpeedBooking"
+ports:
+  28650/tcp: null
+ports_description:
+  28650/tcp: "Zugang mit Passwort von außerhalb Home Assistant"
 options:
   appointment_buffer: 30
   airport_checkin: 90
@@ -20,6 +24,7 @@ options:
   latest_return: "23:00"
 schema:
   serpapi_key: "password?"
+  external_password: "password?"
   appointment_buffer: "int(0,240)"
   airport_checkin: "int(0,300)"
   earliest_departure: "match(^([01][0-9]|2[0-3]):[0-5][0-9]$)"

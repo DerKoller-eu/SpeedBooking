@@ -1,5 +1,12 @@
 # Changelog
 
+## 202612230115
+Zugriff von außerhalb Home Assistant.
+
+- Neu: eigener Port 28650 mit Passwort, zum Beispiel für einen Cloudflare-Tunnel. Er bleibt geschlossen, bis in der App-Konfiguration ein Passwort mit mindestens 12 Zeichen steht. In der Seitenleiste ändert sich nichts.
+- Datum und Uhrzeit stehen am iPhone mittig im Feld.
+- Die Dauer neben Hin und Zurück passt jetzt zu den Uhrzeiten. Jede mitgezählte Wartezeit steht darunter, auch wenn sie kurz ist.
+
 ## 202612230005
 Erster Abgleich mit den echten Diensten.
 

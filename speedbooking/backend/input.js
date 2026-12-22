@@ -15,6 +15,7 @@ export function readConfig(o) {
   };
   return {
     serpapiKey: typeof o.serpapi_key === 'string' ? o.serpapi_key.trim() : '',
+    password: typeof o.external_password === 'string' ? o.external_password : '',
     planner: Object.fromEntries(Object.entries(planner).filter(([, v]) => v !== undefined))
   };
 }

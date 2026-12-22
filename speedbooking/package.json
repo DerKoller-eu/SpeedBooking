@@ -11,7 +11,7 @@
   },
   "scripts": {
     "start": "node backend/server.js",
-    "test": "node --test test/planner.test.js test/sources.test.js test/api.test.js",
+    "test": "node --test test/planner.test.js test/sources.test.js test/api.test.js test/access.test.js",
     "test:ui": "node --test test/ui.test.js",
     "check": "node --check frontend/app.js && bash -n run.sh"
   },

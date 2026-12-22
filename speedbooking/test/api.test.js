@@ -127,5 +127,7 @@ test('version, options and translations fit together', () => {
   const keys = [...config.split('schema:')[1].matchAll(/^  (\w+):/gm)].map(m => m[1]);
   assert.ok(keys.length);
   for (const lang of ['de', 'en']) for (const k of keys) assert.match(read(`translations/${lang}.yaml`), new RegExp(`^  ${k}:$`, 'm'));
-  assert.doesNotMatch(config, /^(ports|host_network|privileged|full_access|homeassistant_api|hassio_api|map):/m);
+  // The second entrance may exist, but Home Assistant must not open it on its own
+  assert.deepEqual(config.match(/^ports:\n((?:  .*\n)+)/m)[1].trim().split('\n'), ['28650/tcp: null']);
+  assert.doesNotMatch(config, /^(host_network|privileged|full_access|homeassistant_api|hassio_api|map):/m);
 });

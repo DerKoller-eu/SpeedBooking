@@ -16,6 +16,6 @@ COPY frontend ./frontend
 COPY config.yaml run.sh ./
 RUN chmod a+x run.sh
 
-EXPOSE 8099
+EXPOSE 8099 28650
 
 CMD [ "./run.sh" ]

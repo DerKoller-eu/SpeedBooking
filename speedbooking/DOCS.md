@@ -14,6 +14,26 @@ Ohne Schlüssel zeigt die App unter der Rangliste nur, welche Flugstrecken sich 
 
 Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen. Gleiche Suchen innerhalb von sechs Stunden kosten nichts.
 
+## Zugriff von außen
+
+In der Seitenleiste von Home Assistant brauchst du kein Passwort. Zusätzlich kann die App über einen eigenen Port erreichbar sein, zum Beispiel über einen Cloudflare-Tunnel unter einer eigenen Adresse.
+
+1. In der App-Konfiguration ein **Passwort für Zugriff von außen** eintragen, mindestens 12 Zeichen, am besten zufällig aus einem Passwortmanager. Speichern und die App neu starten. Ohne Passwort bleibt der Port geschlossen.
+2. Auf der Info-Seite der App den **Hostnamen** ablesen. Er endet auf `-speedbooking`.
+3. In der Cloudflared-App unter `additional_hosts` ergänzen und sie neu starten:
+   ```yaml
+   - hostname: speedbooking.example.com
+     service: http://<Hostname der App>:28650
+   ```
+   Wird der Tunnel im Cloudflare-Dashboard verwaltet, dort einen öffentlichen Hostnamen mit demselben Ziel anlegen.
+
+Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant. Nur dann erkennt die App einzelne Besucher und sperrt bei Fehlversuchen nicht alle gemeinsam.
+
+- Nach fünf falschen Passwörtern ist der Anschluss 15 Minuten gesperrt. Wer angemeldet ist, bleibt es.
+- Die Anmeldung gilt 30 Tage je Browser. Ein neues Passwort meldet alle ab.
+- Wer angemeldet ist, verbraucht deine SerpApi-Suchen mit. Gib das Passwort nur Leuten, denen du vertraust.
+- Unter „Netzwerk“ brauchst du für den Tunnel nichts einzutragen. Ein Host-Port macht die App zusätzlich im Heimnetz erreichbar, dort aber unverschlüsselt.
+
 ## Einstellungen
 
 | Einstellung | Bedeutung | Standard |
@@ -21,6 +41,7 @@ Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen. Gleiche Suchen i
 | Puffer vor dem Termin | So lange vor dem Beginn willst du am Ziel sein | 30 Minuten |
 | Zeit am Flughafen | Vom Eintreffen im Terminal bis zum Abflug | 90 Minuten |
 | Früheste Abfahrt | Müsstest du früher los, reist du am Vortag an | 05:00 |
+| Passwort für Zugriff von außen | Öffnet Port 28650 mit Anmeldung, siehe oben | leer |
 | Späteste Heimkehr | Kämst du später an, fährst du am nächsten Tag zurück | 23:00 |
 
 ## So wird gerechnet
