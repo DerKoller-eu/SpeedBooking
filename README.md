@@ -4,14 +4,14 @@
 
 Du gibst zwei Adressen und deinen Termin ein. SpeedBooking sucht selbst, was infrage kommt: Auto, Bahn und Bus, passende Flughäfen auf beiden Seiten und die letzte Meile mit Taxi, Mietwagen oder Öffis. Sortiert wird nach der Zeit, die du hin und zurück wirklich unterwegs bist, oder nach den gesamten Kosten.
 
-*SpeedBooking is a self-hosted, open source door-to-door travel planner that runs as a Home Assistant app. Enter two addresses and an appointment; it compares car, train, bus and flights including the first and last mile, and ranks them by total travel time or total cost, including hotel and allowances. User interface in German.*
+*SpeedBooking is a self-hosted, open source door-to-door travel planner that runs as a Home Assistant app. Enter two addresses and an appointment; it compares car, train, bus and flights including the first and last mile, and ranks them by total travel time or total cost, including the hotel. User interface in German.*
 
 ## Was die App macht
 
 - **Nur vier Angaben:** Start, Ziel, Beginn und Ende des Termins.
 - **Von Tür zu Tür:** mit Weg zum Flughafen, Parken, Check-in, Umsteigen und letzter Meile.
 - **Übernachtung erkannt:** Geht es sich am selben Tag nicht aus, plant sie die Anreise am Vortag oder die Rückreise am nächsten Tag und sagt das dazu.
-- **Kosten bis zum Schluss gerechnet:** Flüge, Kilometergeld, Taxi, Mietwagen, Hotel, Diäten und der Wert deiner Reisezeit, für bis zu vier Reisende.
+- **Kosten bis zum Schluss gerechnet:** Flüge, Kilometergeld, Taxi, Mietwagen und Hotel, für bis zu vier Reisende. Hotelpreise werden erst abgefragt, wenn du auf „Kosten“ umschaltest.
 - **Hotel nach deinen Grenzen:** mit Höchstpreis und Mindestzahl an Sternen. Gibt es keines, sagt die App das.
 - **Ehrlich bei Schätzungen:** Zeiten aus Fahr- und Flugplänen stehen ohne Zusatz, alles andere mit „ca.“. Bahnpreise sind immer geschätzt, dafür gibt es keine freie Quelle.
 - **Läuft bei dir zu Hause:** kein Konto, keine Werbung, keine Statistik.

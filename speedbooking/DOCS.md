@@ -2,7 +2,7 @@
 
 Start, Ziel und Termin eingeben, „Beste Route suchen“ antippen. Die App vergleicht Auto, Bahn und Bus sowie Flüge und sortiert nach der Zeit von Tür zu Tür, hin und zurück. „Ablauf anzeigen“ öffnet die einzelnen Schritte.
 
-Über den Ergebnissen schaltest du zwischen **Zeit** und **Kosten** um und stellst die Zahl der Reisenden ein. „Kosten anzeigen“ listet jeden Posten auf.
+Über den Ergebnissen schaltest du zwischen **Zeit** und **Kosten** um. Erst beim Umschalten auf Kosten werden sie berechnet und Hotels gesucht. Dort stellst du auch die Zahl der Reisenden ein, „Kosten anzeigen“ listet jeden Posten auf.
 
 Zeiten mit „ca.“ sind berechnet oder geschätzt. Zeiten ohne Zusatz stammen aus Fahr- oder Flugplänen. Prüfe sie vor der Reise beim Anbieter.
 
@@ -14,7 +14,7 @@ Ohne Schlüssel zeigt die App unter der Rangliste nur, welche Flugstrecken sich 
 2. In Home Assistant: Einstellungen → Apps → SpeedBooking → Konfiguration → SerpApi-Schlüssel.
 3. Speichern und die App neu starten.
 
-Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen, eine Übernachtung eine weitere. Umsortieren und mehr Reisende verbrauchen nichts. Gleiche Suchen innerhalb von sechs Stunden kosten nichts.
+Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen, das erste Umschalten auf Kosten bei einer Übernachtung eine weitere. Zurückschalten und mehr Reisende verbrauchen nichts. Gleiche Suchen innerhalb von sechs Stunden kosten nichts.
 
 ## Zugriff von außen
 
@@ -47,11 +47,9 @@ Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant
 | Späteste Heimkehr | Kämst du später an, fährst du am nächsten Tag zurück | 23:00 |
 | Hotel, Höchstpreis | Je Nacht für ein Zimmer mit einer Person, 0 = kein Höchstpreis | 150 € |
 | Hotel, Sterne | Mindestens so viele, 0 = egal | 3 |
-| Wert der Reisezeit | Je Stunde und Person, 0 = nur Ausgaben vergleichen | 45 € |
 | Kilometergeld | Eigenes Auto, deckt Maut und Parken ab | 0,50 € |
 | Zuschlag je Mitfahrer | Je km ab dem zweiten Reisenden | 0,15 € |
 | Bahn, geschätzter Preis | Je km. Mit Klimaticket, Vorteilscard oder BahnCard weniger eintragen | 0,20 € |
-| Taggeld im Inland | Je 24 Stunden, 0 = ohne Diäten | 30 € |
 
 ## So wird gerechnet
 
@@ -61,12 +59,11 @@ Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant
 
 ### Kosten
 
-- **Kosten** sind alle Ausgaben plus der Wert der Reisezeit, hin und zurück für alle Reisenden. Routen, bei denen ein Preis fehlt, stehen hinten.
-- **Flüge:** Preise von Google Flights, Hin- und Rückflug einzeln, meist ohne Aufgabegepäck. Einen deutlich günstigeren Flug zu einer schlechteren Zeit zeigt die App zusätzlich.
+- **Kosten** sind alle Ausgaben, hin und zurück für alle Reisenden. Reisezeit und Diäten zählen nicht dazu. Routen, bei denen ein Preis fehlt, stehen hinten.
+- **Flüge:** Preise von Google Flights, Hin- und Rückflug einzeln, meist ohne Aufgabegepäck. Einen deutlich günstigeren Flug zu einer schlechteren Zeit zeigt die App in der Kostenansicht zusätzlich.
 - **Bahn und Öffis:** Entfernung mal Preis je km. Das ist eine grobe Schätzung in der Nähe des Normalpreises, Spartickets sind oft viel billiger.
 - **Taxi:** 5 € und 2,70 € je km. **Mietwagen:** 60 € je Tag und 0,12 € Sprit je km. Beides sind Annahmen.
 - **Hotel:** gesucht wird einmal je Reise, für die Nächte, die die meisten Routen brauchen. Genommen wird das günstigste innerhalb von 5 km, sonst bis 15 km, ein Zimmer je Person. Liegt keines in deinen Grenzen, bleibt der Posten offen.
-- **Diäten:** ab mehr als 3 Stunden ein Zwölftel je angefangene Stunde, ab 11 Stunden der volle Satz, bei Zielen unter 25 km keine. Im Ausland gilt für die ganze Reise der [österreichische Auslandssatz](https://www.wko.at/entlohnung/auslandsreise-kostensaetze) (Stand 1.1.2026). Der Inlandsanteil, Grenzorte und bezahlte Essen sind nicht berücksichtigt. Das ist ein Vergleich, keine Abrechnung.
 
 ## Datenschutz
 
@@ -74,7 +71,7 @@ Die App läuft bei dir, braucht für die Suche aber fremde Dienste. Alle sehen d
 
 - **Transitous** bekommt, was du ins Adressfeld tippst, und zwar schon während des Tippens ab drei Zeichen. Bei der Suche kommen Start, Ziel und Reisezeit als Koordinaten und Uhrzeit dazu. Laut [Datenschutzerklärung](https://transitous.org/privacy) speichert Transitous IP-Adresse, Zeit und vollständige Abfrage bis zu zwei Tage.
 - **OSRM bei FOSSGIS** bekommt die Koordinaten von Start, Ziel und Flughäfen für die Fahrzeiten und schreibt Abfragen in ein [Server-Protokoll](https://routing.openstreetmap.de/about.html).
-- **SerpApi**, nur mit eingetragenem Schlüssel, bekommt Flughäfen, Datum und deinen Schlüssel, bei Übernachtungen auch den Zielort, und fragt damit Google Flights und Google Hotels ab. Deine Adressen bekommt es nicht.
+- **SerpApi**, nur mit eingetragenem Schlüssel, bekommt Flughäfen, Datum und deinen Schlüssel, beim Berechnen der Kosten mit Übernachtung auch den Zielort, und fragt damit Google Flights und Google Hotels ab. Deine Adressen bekommt es nicht.
 
 Zuletzt gesuchte Orte liegen nur in deinem Browser. Antworten der Dienste bleiben höchstens 24 Stunden im Arbeitsspeicher der App und sind nach einem Neustart weg. Deine Adressen stehen nicht im Protokoll der App.
 

@@ -23,9 +23,6 @@ configuration:
   hotel_min_stars:
     name: Hotel, mindestens so viele Sterne
     description: 0 = egal, dann zählen auch Häuser ohne Sterne.
-  hourly_rate:
-    name: Wert der Reisezeit (Euro je Stunde)
-    description: Zählt je Person zu den Kosten. 0 = nur Ausgaben vergleichen.
   mileage_rate:
     name: Kilometergeld (Euro je km)
     description: Für das eigene Auto, deckt Maut und Parken ab.
@@ -35,8 +32,5 @@ configuration:
   rail_price_per_km:
     name: Bahn, geschätzter Preis (Euro je km)
     description: Echte Bahnpreise gibt es nicht frei abrufbar. Mit Klimaticket, Vorteilscard oder BahnCard hier weniger eintragen, 0 = kostenlos.
-  daily_allowance:
-    name: Taggeld im Inland (Euro je 24 Stunden)
-    description: Fürs europäische Ausland gelten die österreichischen Auslandssätze. 0 = ohne Diäten rechnen.
 network:
   28650/tcp: Zugang mit Passwort. Nur eintragen, wenn der Port auch direkt im Heimnetz erreichbar sein soll. Für cloudflared als Home-Assistant-App nicht nötig.

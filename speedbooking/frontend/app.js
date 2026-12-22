@@ -137,7 +137,7 @@ $('trip').addEventListener('submit', async e => {
   document.activeElement?.blur();
   $('go').disabled = true;
   result.setAttribute('aria-busy', 'true');
-  result.replaceChildren(el('p', { class: 'working', role: 'status' }, 'Straßen, Fahrpläne, Flüge und Hotels werden verglichen. Das kann bis zu einer Minute dauern.'));
+  result.replaceChildren(el('p', { class: 'working', role: 'status' }, 'Straßen, Fahrpläne und Flüge werden verglichen. Das kann bis zu einer Minute dauern.'));
   result.scrollIntoView({ block: 'nearest', behavior });
   try {
     const answer = await api('plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip) });
@@ -173,27 +173,26 @@ const MAX_PEOPLE = 4; // one car, one taxi
 
 // What a trip costs for n travellers. Every item has a part for the group and one per person.
 const amount = (i, n) => i.fixed + i.person * n;
-const spent = (o, n) => o.costs.items.reduce((sum, i) => sum + amount(i, n), 0);
-const cost = (o, n) => spent(o, n) + o.costs.time * n;
+const cost = (o, n) => o.costs.items.reduce((sum, i) => sum + amount(i, n), 0);
 
-let plan = null;
-const view = { by: store.get('by') === 'cost' ? 'cost' : 'time', people: 1 };
+let plan = null, costs = null; // costs: null until somebody asks for them
+const view = { by: 'time', people: 1 };
 
 function render(next) {
-  if (next) plan = next;
-  const { hints, notes, zones, hotel } = plan, n = view.people, byCost = view.by === 'cost';
+  if (next) { plan = next; costs = null; view.by = 'time'; }
+  const { hints, zones } = plan, n = view.people, byCost = view.by === 'cost' && !!costs;
+  const notes = [...plan.notes, ...(byCost ? costs.notes : [])], hotel = byCost && costs.hotel;
   // Routes with an unknown price cannot win on costs
-  const options = byCost ? [...plan.options].sort((a, b) => a.costs.open - b.costs.open || cost(a, n) - cost(b, n)) : plan.options;
+  const options = byCost ? [...costs.options].sort((a, b) => a.costs.open - b.costs.open || cost(a, n) - cost(b, n)) : plan.options;
   const scale = Math.max(1, ...options.flatMap(o => [o.out.min + o.out.wait, o.back.min + o.back.wait]));
   const best = options[0], out = [];
   if (best) {
-    const time = best.costs.hourly > 0;
     const headline = !byCost ? `Am schnellsten: ${best.title}` : best.costs.open ? 'Bei allen Routen fehlt ein Preis' : `Am günstigsten: ${best.title}`;
     out.push(el('div', { class: 'answer' },
       el('h2', { tabindex: -1 }, headline),
-      el('p', {}, byCost ? `Ausgaben${time ? ` und Reisezeit (${cents(best.costs.hourly)} je Stunde)` : ''}, hin und zurück${n > 1 ? `, für ${n} Reisende` : ''}.`
-        : 'Zeit von Tür zu Tür, hin und zurück. Uhrzeiten gelten am jeweiligen Ort.')), controls());
-    out.push(...options.map((o, i) => option(o, i === 0, scale, zones)));
+      el('p', {}, byCost ? `Ausgaben hin und zurück${n > 1 ? ` für ${n} Reisende` : ''}.`
+        : 'Zeit von Tür zu Tür, hin und zurück. Uhrzeiten gelten am jeweiligen Ort.')), controls(byCost));
+    out.push(...options.map((o, i) => option(o, i === 0, scale, zones, byCost)));
     const used = new Set(options.flatMap(o => [...o.out.steps, ...o.back.steps].map(s => ({ bus: 'train', rental: 'car' })[s.kind] ?? s.kind)));
     out.push(el('div', { class: 'legend' }, LEGEND.filter(([k]) => used.has(k)).map(([k, t]) => el('span', {}, el('i', { class: k }), t))));
     if (hotel) out.push(el('section', { class: 'block', id: 'hotel' }, el('h3', {}, 'Hotel'), hotelText(hotel, zones.to).map(t => el('p', {}, t))));
@@ -209,16 +208,35 @@ function render(next) {
   $('result').replaceChildren(...out);
 }
 
-// Sorting and travellers only rearrange the result, nothing is searched again
-function controls() {
-  const change = (id, apply) => { apply(); render(); $(id).focus({ preventScroll: true }); };
-  const by = (key, text) => el('button', { type: 'button', id: `by-${key}`, 'aria-pressed': String(view.by === key),
-    onclick: () => change(`by-${key}`, () => { view.by = key; store.set('by', key); }) }, text);
-  const people = el('select', { id: 'people', onchange: e => { const n = Number(e.target.value); change('people', () => { view.people = n; }); } },
+// Costs are fetched once per search and only here. Everything else just rearranges the result.
+async function showCosts() {
+  const current = plan, message = $('costs-message');
+  if (!costs || costs.hotel?.reason === 'failed') {
+    if ($('by-cost').getAttribute('aria-disabled') === 'true') return;
+    $('by-cost').setAttribute('aria-disabled', 'true');
+    message.textContent = 'Kosten werden berechnet …';
+    try {
+      const answer = await api('costs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: current.id }) });
+      if (plan !== current || !$('by-cost')) return; // another search came in between
+      costs = answer;
+    } catch (err) {
+      message.textContent = err.message;
+      $('by-cost')?.setAttribute('aria-disabled', 'false');
+      return;
+    }
+  }
+  view.by = 'cost';
+  render();
+  $('by-cost').focus({ preventScroll: true });
+}
+function controls(byCost) {
+  const people = el('select', { id: 'people', onchange: e => { view.people = Number(e.target.value); render(); $('people').focus({ preventScroll: true }); } },
     Array.from({ length: MAX_PEOPLE }, (_, i) => el('option', { value: i + 1, selected: view.people === i + 1 }, String(i + 1))));
   return el('div', { class: 'controls' },
-    el('div', { class: 'switch', role: 'group', 'aria-label': 'Sortieren nach' }, by('time', 'Zeit'), by('cost', 'Kosten')),
-    el('label', { for: 'people' }, 'Reisende'), people);
+    el('div', { class: 'switch', role: 'group', 'aria-label': 'Sortieren nach' },
+      el('button', { type: 'button', id: 'by-time', 'aria-pressed': String(!byCost), onclick: () => { view.by = 'time'; render(); $('by-time').focus({ preventScroll: true }); } }, 'Zeit'),
+      el('button', { type: 'button', id: 'by-cost', 'aria-pressed': String(byCost), onclick: showCosts }, 'Kosten')),
+    byCost ? [el('label', { for: 'people' }, 'Reisende'), people] : el('p', { id: 'costs-message', role: 'status' }));
 }
 
 function hotelText(h, tz) {
@@ -239,26 +257,22 @@ function hotelText(h, tz) {
   return [`Gerechnet mit ${euro(h.price)} je Nacht${h.max ? ', deinem Höchstpreis' : ', einer Annahme'}. Ob es dafür ein Hotel gibt, ist nicht geprüft.`, why];
 }
 
-function option(o, first, scale, zones) {
-  const n = view.people, byCost = view.by === 'cost', { items, time, open } = o.costs;
+function option(o, first, scale, zones, byCost) {
+  const n = view.people, items = byCost ? o.costs.items : [];
   const nights = [o.out.night && 'Anreise am Vortag', o.back.night && 'Rückreise am nächsten Tag'].filter(Boolean);
-  const money = v => `${open ? 'ab ' : 'ca. '}${euro(v)}`;
-  const split = time > 0 ? `${euro(spent(o, n))} Ausgaben, ${euro(time * n)} Reisezeit` : 'nur Ausgaben';
   return el('article', { class: first ? 'option first' : 'option' },
-    el('div', { class: 'head' }, el('h3', {}, o.title), el('strong', {}, byCost ? money(cost(o, n)) : duration(o.total))),
-    el('p', { class: 'second' }, el('span', {}, byCost ? split : `Ausgaben${n > 1 ? ` für ${n} Reisende` : ''}`), el('span', {}, byCost ? duration(o.total) : money(spent(o, n)))),
+    el('div', { class: 'head' }, el('h3', {}, o.title), el('strong', {}, byCost ? `${o.costs.open ? 'ab ' : 'ca. '}${euro(cost(o, n))}` : duration(o.total))),
+    byCost && el('p', { class: 'second' }, el('span', {}, 'Von Tür zu Tür'), el('span', {}, duration(o.total))),
     way('Hin', o.out, 'out', scale, zones.from, zones.to),
     way('Zurück', o.back, 'back', scale, zones.to, zones.from),
     o.nights > 0 && el('p', { class: 'remark' }, [plural(o.nights, 'Übernachtung', 'Übernachtungen'), nights.join(', ')].filter(Boolean).join(': ')),
     items.filter(i => i.open).map(i => el('p', { class: 'remark' }, `Kosten ohne ${i.label.split(',')[0]}: ${i.note}`)),
     o.out.wait > 0 && el('p', { class: 'remark' }, `${duration(o.out.wait)} früher am Ziel als nötig, mitgezählt`),
     o.back.wait > 0 && el('p', { class: 'remark' }, `${duration(o.back.wait)} Wartezeit vor der Rückreise, mitgezählt`),
-    el('details', { class: 'costs' }, el('summary', {}, 'Kosten anzeigen'),
+    byCost && el('details', { class: 'costs' }, el('summary', {}, 'Kosten anzeigen'),
       el('ul', {}, items.map(i => el('li', {}, el('div', {}, i.label, i.note && el('span', {}, i.note)),
         el('b', {}, i.open ? 'offen' : `${i.estimated ? 'ca. ' : ''}${cents(amount(i, n))}`))),
-      el('li', { class: 'sum' }, el('div', {}, 'Ausgaben'), el('b', {}, cents(spent(o, n)))),
-      time > 0 && el('li', {}, el('div', {}, `Reisezeit, ${duration(o.total)}`, el('span', {}, `${cents(o.costs.hourly)} je Stunde und Person`)), el('b', {}, cents(time * n))),
-      time > 0 && el('li', { class: 'sum' }, el('div', {}, 'Gesamt'), el('b', {}, cents(cost(o, n)))))),
+      el('li', { class: 'sum' }, el('div', {}, 'Gesamt'), el('b', {}, cents(cost(o, n)))))),
     el('details', {}, el('summary', {}, 'Ablauf anzeigen'),
       el('h4', {}, `Hin, ${day(o.out.dep, zones.from)}`), steps(o.out.steps, zones, 'out'),
       el('h4', {}, `Zurück, ${day(o.back.dep, zones.to)}`),

@@ -114,6 +114,8 @@ h2:focus { outline: none; }
 .second span:last-child { white-space: nowrap; }
 .controls { display: flex; align-items: center; gap: 10px; padding-bottom: 14px; }
 .controls label { margin-left: auto; }
+#costs-message { flex: 1; color: var(--soft); }
+.switch [aria-disabled="true"] { opacity: .6; }
 .switch { display: flex; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
 .switch button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; }
 .switch button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 700; }

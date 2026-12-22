@@ -16,6 +16,7 @@ Dieses Repo ist öffentlich. Keine Schlüssel, Tokens, Adressen oder persönlich
 - `backend/planner.js`: Routensuche und Rangliste. Kennt weder Netz noch Oberfläche, alle Annahmen stehen in `DEFAULTS`.
 - `backend/costs.js`: Kosten je Route und Hotelwahl, alle Sätze in `COSTS`. Jeder Posten besteht aus einem Anteil für die Gruppe und einem je Person,
   damit die Oberfläche für mehr Reisende ohne neue Suche rechnet.
+  Gerechnet und nach Hotels gesucht wird erst bei `/api/costs`, nie schon bei `/api/plan`. Ein Test wacht darüber.
 - `backend/sources.js`: einziger Zugang zu fremden Diensten, mit Zwischenspeicher und Abfragegrenzen.
 - `backend/input.js`: prüft Optionen und Eingaben. `backend/server.js`: HTTP, Schutz, Ingress.
 - `backend/access.js`: Zugang von außen (Port 28650) mit Passwort, Cookie und Sperre. Der Ingress-Zugang (8099) läuft als eigener
@@ -28,7 +29,7 @@ Dieses Repo ist öffentlich. Keine Schlüssel, Tokens, Adressen oder persönlich
 
 - Transitous: nicht kommerziell, Open Source, User-Agent mit Kontakt, Quellen sichtbar verlinken, ab 720 Abfragen in 24 Stunden vorher melden.
 - OSRM bei FOSSGIS: höchstens eine Abfrage pro Sekunde.
-- SerpApi: 250 Suchen im Monat frei. Eine Reise braucht zwei bis vier für Flüge und höchstens eine für Hotels. An SerpApi geht nur der Ort, nie die Adresse.
+- SerpApi: 250 Suchen im Monat frei. Eine Reise braucht zwei bis vier für Flüge und höchstens eine für Hotels, wenn jemand die Kosten sehen will. An SerpApi geht nur der Ort, nie die Adresse.
 
 Die App braucht keine Rechte in Home Assistant (`homeassistant_api`, `map`), und Port 28650 bleibt in `config.yaml` auf `null`. Ein Test wacht darüber.
 Code-Beiträge anderer nur nach Absprache annehmen, damit eine zweite, kommerzielle Lizenz möglich bleibt.

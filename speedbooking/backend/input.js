@@ -15,11 +15,9 @@ export function readConfig(o) {
     latest: clock(o.latest_return),
     hotelMax: whole(o.hotel_max_price, 0, 2000),
     hotelStars: whole(o.hotel_min_stars, 0, 5),
-    hourly: amount(o.hourly_rate, 500),
     kmRate: amount(o.mileage_rate, 5),
     kmPassenger: amount(o.mileage_passenger, 5),
-    railKm: amount(o.rail_price_per_km, 5),
-    allowance: amount(o.daily_allowance, 500)
+    railKm: amount(o.rail_price_per_km, 5)
   };
   return {
     serpapiKey: typeof o.serpapi_key === 'string' ? o.serpapi_key.trim() : '',
@@ -28,7 +26,7 @@ export function readConfig(o) {
   };
 }
 
-// Town and country, for hotels and daily allowances. The town goes to an outside service, so it is only taken
+// Town and country for the hotel search. The town goes to an outside service, so it is only taken
 // from where no street or company name can be: `town` comes from the areas in readPlace. Places saved by versions
 // before 202612231000 lack it; there only "8010 Graz" with a postcode counts. In doubt it stays empty.
 function region(p) {

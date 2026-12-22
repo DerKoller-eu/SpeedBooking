@@ -1,4 +1,5 @@
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,7 +65,25 @@ app.get('/api/places', limit(120, 60000), async (req, res) => {
 });
 
 app.post('/api/plan', limit(6, 60000), express.json({ limit: '10kb' }), async (req, res) => {
-  res.json(await planTrip(readTrip(req.body), src, airports, planner));
+  const { costs, ...plan } = await planTrip(readTrip(req.body), src, airports, planner);
+  const id = randomUUID();
+  plans.set(id, { costs, until: Date.now() + PLAN_AGE });
+  while (plans.size > 50) plans.delete(plans.keys().next().value);
+  res.json({ id, ...plan });
+});
+
+// The costs of a plan from above, only when somebody wants to see them. Each plan is calculated once.
+const PLAN_AGE = 6 * 3600000, plans = new Map();
+app.post('/api/costs', limit(20, 60000), express.json({ limit: '1kb' }), async (req, res) => {
+  const plan = plans.get(req.body?.id);
+  if (!plan || plan.until < Date.now()) return res.status(404).json({ error: 'Diese Suche ist nicht mehr gespeichert. Bitte suche noch einmal.' });
+  plan.answer ??= plan.costs();
+  const forget = () => { plan.answer = null; };
+  try {
+    const answer = await plan.answer;
+    if (answer.hotel?.reason === 'failed') forget(); // worth another try
+    res.json(answer);
+  } catch (err) { forget(); throw err; }
 });
 
 const page = fs.readFileSync(path.join(frontend, 'index.html'), 'utf8').replaceAll('{{version}}', encodeURIComponent(version));

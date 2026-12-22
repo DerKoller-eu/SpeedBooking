@@ -192,6 +192,7 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
   pairs.sort((x, y) => x.est - y.est);
 
   const hints = [];
+  let cheaperFlights = null; // set by searchFlights
   if (useAir && !src.flights) {
     for (const p of pairs.filter(p => p.a.large && p.b.large).slice(0, 3)) {
       hints.push({ from: p.a.code, to: p.b.code, fromName: p.a.name, toName: p.b.name, min: p.est });
@@ -213,11 +214,11 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     const today = local(now, from.tz).date;
     const search = (x, y, date) => (date < today ? [] : src.flights(x, y, date));
 
-    // All fitting flights of one day: per airport pair the fastest and the one with the best price for the time.
+    // All fitting flights of one day: per airport pair the fastest and the cheapest.
     // value: minutes that count for the ranking
     const pick = (flights, way, fits, value) => {
       const best = new Map(), cheap = new Map();
-      const worth = c => c.f.price + value(c) / MIN / 60 * C.hourly;
+      const cheaper = (c, d) => c.f.price - d.f.price || value(c) - value(d);
       for (const f of flights) {
         const key = way === 'out' ? `${f.from}-${f.to}` : `${f.to}-${f.from}`, p = byCode.get(key);
         if (!p) continue;
@@ -226,7 +227,7 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
         const c = { f, p, dep, arr, start: dep - (C.checkin + sum(before)) * MIN, end: arr + (C.exit + sum(after)) * MIN };
         if (!fits(c)) continue;
         if (!best.has(key) || value(c) < value(best.get(key))) best.set(key, c);
-        if (f.price && (!cheap.has(key) || worth(c) < worth(cheap.get(key)))) cheap.set(key, c);
+        if (f.price && (!cheap.has(key) || cheaper(c, cheap.get(key)) < 0)) cheap.set(key, c);
       }
       return { best, cheap, size: best.size };
     };
@@ -249,11 +250,12 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     const combine = kind => [...outs[kind].keys()].filter(k => backs[kind].has(k)).map(k => ({ k, o: outs[kind].get(k), b: backs[kind].get(k) }));
     const both = (x, f) => f(x.o) + f(x.b), price = x => (x.o.f.price && x.b.f.price ? both(x, c => c.f.price) : Infinity);
     const combos = combine('best').sort((x, y) => both(x, length) - both(y, length)).slice(0, 3);
-    // Slower but clearly cheaper flights are options of their own
-    const cheaper = combine('cheap').sort((x, y) => price(x) - price(y) + (both(x, length) - both(y, length)) / MIN / 60 * C.hourly)
+    const build = list => Promise.all(list.map(({ o, b, suffix }) => flightOption(o, b, outs.night, backs.night, suffix)));
+    // Slower but clearly cheaper flights only matter for the costs
+    cheaperFlights = () => build(combine('cheap').sort((x, y) => price(x) - price(y) || both(x, length) - both(y, length))
       .filter(x => price(x) + 20 <= Math.min(...combos.map(price))).slice(0, 2)
-      .map(x => ({ ...x, suffix: combos.some(y => y.k === x.k) ? ', günstiger' : '' }));
-    return Promise.all([...combos, ...cheaper].map(({ o, b, suffix }) => flightOption(o, b, outs.night, backs.night, suffix)));
+      .map(x => ({ ...x, suffix: combos.some(y => y.k === x.k) ? ', günstiger' : '' })));
+    return build(combos);
   }
 
   async function flightOption(o, b, nightOut, nightBack, suffix = '') {
@@ -324,12 +326,17 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
   }
 
   // --- Costs -----------------------------------------------------------
-  const hotel = await findHotel(possible.filter(o => o.nights));
-  const far = Math.max(road(from, to)?.km ?? 0, distance) >= 25; // no allowance for places close by
-  for (const o of possible) o.costs = costsOf(o, { from, to, hotel, far }, C);
+  // Only on request, because the hotel search uses up a paid quota. The flight fares came with the flight times.
+  async function costs() {
+    const own = [];
+    const cheap = (await cheaperFlights?.() ?? []).filter(o => o.out.dep >= now);
+    const all = [...possible, ...cheap];
+    const hotel = await findHotel(all.filter(o => o.nights), own);
+    return { options: all.map(o => ({ ...o, costs: costsOf(o, { hotel }, C) })), hotel, notes: own };
+  }
 
   // One search is enough: the stay most routes need. Other nights are calculated with the same price.
-  async function findHotel(staying) {
+  async function findHotel(staying, own) {
     if (!staying.length) return null;
     const key = o => `${o.stay.checkin} ${o.stay.checkout}`, count = k => staying.filter(o => key(o) === k).length;
     const { stay } = staying.reduce((a, b) => (count(key(b)) > count(key(a)) ? b : a));
@@ -342,12 +349,13 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
       const { stars, ...found } = chooseHotel(list, C, h => crow(to, h));
       return { ...base, ...found, class: stars };
     } catch (err) {
-      failed(err, 'Hotelpreise fehlen');
+      if (!err.source) throw err;
+      own.push(`Hotelpreise fehlen: ${err.source} ${err.message}.`);
       return { ...guess, reason: 'failed' };
     }
   }
 
-  return { options: possible, hotel, hints, notes, zones: { from: from.tz, to: to.tz }, arriveBy: D, start: S, end: E };
+  return { options: possible, hints, notes, zones: { from: from.tz, to: to.tz }, arriveBy: D, start: S, end: E, costs };
 }
 
 const roadLabel = p => (p.last.some(s => s.kind === 'rental') ? 'Mietwagen' : 'Taxi');

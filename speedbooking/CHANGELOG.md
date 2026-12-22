@@ -1,5 +1,9 @@
 # Changelog
 
+## 202612231200
+- Kosten werden erst berechnet, wenn du auf „Kosten“ umschaltest, und je Suche nur einmal. Vorher sucht die App keine Hotels und spart so Abfragen.
+- Der Stundensatz für die Reisezeit und die Diäten sind weg. Es zählen nur noch Einkaufspreise und das Kilometergeld.
+
 ## 202612231000
 Zweite Iteration: Kosten.
 

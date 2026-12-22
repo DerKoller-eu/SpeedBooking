@@ -2,7 +2,7 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { GRAZ, inDays, startServer, startServices, trip } from './helpers.js';
+import { HAMBURG, GRAZ, inDays, startServer, startServices, trip } from './helpers.js';
 
 const KEY = 'geheimer-test-schluessel';
 let services, app;
@@ -117,6 +117,20 @@ test('address service down: clear message', async () => {
   const res = await app.get('/api/places?text=irgendwo');
   assert.equal(res.status, 502);
   assert.match((await res.json()).error, /Transitous/);
+});
+
+test('costs only for a known plan, one hotel search however often they are asked for', async () => {
+  const send = (body, type = 'application/json') => fetch(`${app.base}/api/costs`, { method: 'POST', headers: { 'Content-Type': type }, body });
+  const hotels = () => services.requests.filter(r => r.query.engine === 'google_hotels').length, before = hotels();
+  const p = await (await app.plan(trip({ to: { ...HAMBURG, town: 'Hamburg', country: 'DE' }, start: trip().start.replace('T13:00', 'T07:30') }))).json();
+  assert.equal(hotels(), before);
+  assert.ok(!('costs' in p) && !JSON.stringify(p.options).includes('"costs"'));
+  const answers = await Promise.all([1, 2, 3].map(async () => (await send(JSON.stringify({ id: p.id }))).json()));
+  assert.ok(answers[0].options.every(o => o.costs.items.length));
+  assert.deepEqual(answers[1], answers[0]);
+  assert.equal(hotels(), before + 1);
+  for (const body of ['{}', '{"id":"x"}', '{"id":{"a":1}}', '{"id":"__proto__"}']) assert.equal((await send(body)).status, 404);
+  assert.equal((await send(JSON.stringify({ id: p.id }), 'text/plain')).status, 404, 'other websites can only send plain text');
 });
 
 test('version, options and translations fit together', () => {

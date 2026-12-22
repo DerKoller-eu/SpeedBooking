@@ -23,9 +23,6 @@ configuration:
   hotel_min_stars:
     name: Hotel, minimum stars
     description: 0 = any, including places without stars.
-  hourly_rate:
-    name: Value of travel time (euros per hour)
-    description: Counts towards the costs per person. 0 = compare expenses only.
   mileage_rate:
     name: Mileage allowance (euros per km)
     description: For your own car, covers tolls and parking.
@@ -35,8 +32,5 @@ configuration:
   rail_price_per_km:
     name: Train, estimated price (euros per km)
     description: There is no open source for real fares. Enter less with a rail pass, 0 = free.
-  daily_allowance:
-    name: Daily allowance at home (euros per 24 hours)
-    description: European countries abroad use the Austrian foreign rates. 0 = no allowances.
 network:
   28650/tcp: Access with a password. Only set it to reach the port directly in your home network. Not needed for cloudflared running as a Home Assistant app.
