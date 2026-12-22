@@ -52,6 +52,7 @@ jobs:
         run: docker exec app sh -c 'wget -S -O- http://127.0.0.1:8099/api/info 2>&1 || true' | grep " 403"
       - name: The server does not run as root
         run: |
-          uid=$(docker exec app sh -c 'for p in /proc/[0-9]*; do [ "$(cat $p/comm)" = node ] || [ "$(cat $p/comm)" = MainThread ] || continue; awk "/^Uid/{print \$2}" $p/status; done' | sort -u)
+          # run.sh hands over to node, so the server is process 1; check all of its threads
+          uid=$(docker exec app sh -c 'cat /proc/1/task/*/status' | awk '/^Uid/{print $2, $3, $4, $5}' | sort -u)
           echo "uid: $uid"
-          test "$uid" = 1000
+          test "$uid" = "1000 1000 1000 1000"
