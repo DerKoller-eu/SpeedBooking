@@ -71,6 +71,13 @@ test('login gives a protected cookie that opens the app', () => run({}, async ap
   assert.doesNotMatch((await login(app, PASSWORD)).headers.get('set-cookie'), /Secure|__Host/);
 }));
 
+test('Cloudflare Rocket Loader keeps its hands off every script', () => {
+  for (const page of ['index.html', 'login.html']) {
+    const html = fs.readFileSync(new URL(`../frontend/${page}`, import.meta.url), 'utf8');
+    for (const [tag] of html.matchAll(/<script[^>]*>/g)) assert.match(tag, /^<script data-cfasync="false"/, page);
+  }
+});
+
 test('forged, changed and expired cookies are refused', () => run({}, async app => {
   const good = cookieOf(await login(app, PASSWORD)), [until, id, sig] = good.split('=')[1].split('.');
   assert.equal((await info(app, good)).status, 200);

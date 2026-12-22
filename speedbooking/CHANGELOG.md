@@ -1,5 +1,9 @@
 # Changelog
 
+## 202612230130
+
+- Der Cloudflare-Zusatz Rocket Loader lässt das Skript der App in Ruhe. Sonst könnte er die Seite hinter dem Tunnel lahmlegen.
+
 ## 202612230115
 Zugriff von außerhalb Home Assistant.
 

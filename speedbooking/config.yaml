@@ -1,5 +1,5 @@
 name: "SpeedBooking"
-version: "202612230115"
+version: "202612230130"
 slug: "speedbooking"
 description: "Findet die schnellste Route von Tür zu Tür: Auto, Bahn, Flug und die letzte Meile."
 url: "https://github.com/DerKoller-eu/SpeedBooking"
