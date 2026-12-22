@@ -1,0 +1,24 @@
+{
+  "name": "speedbooking",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fastest door-to-door trips as a Home Assistant app",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "backend/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node backend/server.js",
+    "test": "node --test test/planner.test.js test/api.test.js",
+    "test:ui": "node --test test/ui.test.js",
+    "check": "node --check frontend/app.js && bash -n run.sh"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

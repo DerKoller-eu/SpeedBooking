@@ -1,0 +1,157 @@
+// The route search itself, with made-up timetables
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { planTrip, nearAirports, crow } from '../backend/planner.js';
+import { readFlight, readItinerary, readPlace, SourceError } from '../backend/sources.js';
+import { local, utc, zoneOf, isZone } from '../backend/time.js';
+import { GRAZ, HAMBURG, LONDON, fakeFlights, fakeItineraries } from './helpers.js';
+
+const airports = JSON.parse(fs.readFileSync(new URL('../backend/data/airports.json', import.meta.url)));
+const NOW = Date.parse('2027-01-01T00:00:00Z');
+const source = (extra = {}) => ({
+  roads: async p => p.map(a => p.map(b => ({ km: Math.round(crow(a, b) * 1.3), min: Math.round(crow(a, b) * 1.3 / 90 * 60) }))),
+  transit: async q => fakeItineraries(q).map(readItinerary),
+  flights: null, ...extra
+});
+const direct = times => async (from, to, date) => {
+  const pick = l => l.find(c => ['GRZ', 'HAM'].includes(c));
+  return fakeFlights(pick(from), pick(to), date, times).map(readFlight);
+};
+const plan = (extra, src, config) => planTrip({ from: GRAZ, to: HAMBURG, start: '2027-01-26T13:00', end: '2027-01-26T16:00', ...extra }, src ?? source(), airports, config, NOW);
+
+function checkOption(o) {
+  for (const w of [o.out, o.back]) {
+    assert.equal(w.steps[0].start, w.dep);
+    w.steps.forEach((s, i) => {
+      assert.ok(s.end >= s.start, `${o.title}: ${s.text}`);
+      if (i) assert.equal(s.start, w.steps[i - 1].end, `${o.title}: gap before "${s.text}"`);
+    });
+  }
+  assert.equal(o.total, o.out.min + o.out.wait + o.back.min + o.back.wait);
+}
+
+test('sorts by total time, steps have no gaps, everyone is on time', async () => {
+  const p = await plan({}, source({ flights: direct() }));
+  assert.ok(p.options.length >= 3);
+  p.options.forEach(checkOption);
+  assert.deepEqual(p.options.map(o => o.total), p.options.map(o => o.total).sort((a, b) => a - b));
+  const start = utc('2027-01-26', '13:00', 'Europe/Berlin'), end = utc('2027-01-26', '16:00', 'Europe/Berlin');
+  for (const o of p.options) {
+    assert.ok(o.out.arr <= start - 30 * 60000, `${o.title} arrives in time`);
+    assert.ok(o.back.dep >= end, `${o.title} leaves after the appointment`);
+  }
+});
+
+test('flight option contains the way to the airport and the last mile', async () => {
+  const p = await plan({}, source({ flights: direct() }));
+  const f = p.options.find(o => o.type === 'plane');
+  assert.equal(f.title, 'Flug GRZ – HAM');
+  assert.equal(f.out.steps[0].kind, 'car');
+  assert.equal(f.out.steps.filter(s => s.kind === 'plane').length, 1);
+  assert.notEqual(f.out.steps.at(-1).kind, 'plane');
+  assert.equal(f.out.steps.find(s => s.kind === 'plane').estimated, false);
+  assert.equal(p.hints.length, 0);
+});
+
+test('two searches per trip are enough for flights on the day', async () => {
+  let n = 0;
+  const flights = direct();
+  await plan({ start: '2027-01-26T14:00' }, source({ flights: (...a) => { n++; return flights(...a); } }));
+  assert.equal(n, 2);
+});
+
+test('early appointment: travel the day before', async () => {
+  const p = await plan({ start: '2027-01-26T08:00' }, source({ flights: direct() }));
+  for (const o of p.options) {
+    checkOption(o);
+    assert.equal(o.out.night, true, o.title);
+    assert.equal(local(o.out.arr, 'Europe/Berlin').date, '2027-01-25', o.title);
+    assert.equal(o.out.wait, 0);
+  }
+});
+
+test('late end: return the next day', async () => {
+  const p = await plan({ end: '2027-01-26T22:00' }, source({ flights: direct() }));
+  for (const o of p.options) {
+    assert.equal(o.back.night, true, o.title);
+    assert.equal(local(o.back.dep, 'Europe/Berlin').date, '2027-01-27', o.title);
+  }
+});
+
+test('routes that should have started already are left out', async () => {
+  const late = Date.parse('2027-01-26T09:00:00Z');
+  const p = await planTrip({ from: GRAZ, to: HAMBURG, start: '2027-01-26T13:00', end: '2027-01-26T16:00' }, source(), airports, {}, late);
+  assert.equal(p.options.length, 0);
+  assert.match(p.notes.join(), /Zu knapp/);
+});
+
+test('without a flight key: only a hint, never a ranked flight', async () => {
+  const p = await plan();
+  assert.ok(p.options.every(o => o.type !== 'plane'));
+  assert.ok(p.hints.length > 0);
+});
+
+test('time zones: appointment in London is local time there', async () => {
+  const p = await plan({ to: LONDON });
+  assert.equal(p.start, Date.parse('2027-01-26T13:00:00Z'));
+});
+
+test('no road between start and destination: no car option', async () => {
+  const p = await plan({}, source({ roads: async l => l.map(() => l.map(() => null)) }));
+  assert.ok(p.options.length && p.options.every(o => o.type !== 'car'));
+});
+
+test('one failing service does not stop the others', async () => {
+  const broken = name => async () => { throw new SourceError(name, 'ist nicht erreichbar'); };
+  const noTrain = await plan({}, source({ transit: broken('Transitous') }));
+  assert.equal(noTrain.options[0].type, 'car');
+  assert.match(noTrain.notes.join(), /Transitous/);
+  const noRoad = await plan({}, source({ roads: broken('OSRM') }));
+  assert.ok(noRoad.options.some(o => o.type === 'car'));
+  assert.match(noRoad.notes.join(), /geschätzt/);
+  const noFlight = await plan({}, source({ flights: broken('SerpApi') }));
+  assert.ok(noFlight.options.length);
+  assert.match(noFlight.notes.join(), /SerpApi/);
+});
+
+const VIENNA = { name: 'Wien', lat: 48.2, lon: 16.37, tz: 'Europe/Vienna' };
+test('short trips do not look for airports', async () => {
+  let points;
+  const s = source(), roads = s.roads;
+  s.roads = p => { points = p.length; return roads(p); };
+  const p = await plan({ to: VIENNA }, s);
+  assert.equal(points, 2);
+  assert.equal(p.hints.length, 0);
+});
+
+test('the buffer option moves the arrival', async () => {
+  const p = await plan({ to: VIENNA }, source(), { buffer: 60 });
+  assert.equal(p.options.find(o => o.type === 'car').out.arr, utc('2027-01-26', '12:00', 'Europe/Vienna'));
+});
+
+test('local times, also around daylight saving', () => {
+  assert.equal(utc('2027-07-01', '12:00', 'Europe/Vienna'), Date.parse('2027-07-01T10:00:00Z'));
+  assert.equal(utc('2027-03-28', '03:30', 'Europe/Vienna'), Date.parse('2027-03-28T01:30:00Z'));
+  assert.equal(utc('2027-03-28', '01:30', 'Europe/Vienna'), Date.parse('2027-03-28T00:30:00Z'));
+  assert.equal(local(Date.parse('2027-01-01T23:30:00Z'), 'Europe/Vienna').date, '2027-01-02');
+});
+
+test('airport list: valid codes, coordinates and time zones', () => {
+  for (const a of airports) {
+    assert.match(a.code, /^[A-Z]{3}$/);
+    assert.ok(Math.abs(a.lat) <= 90 && Math.abs(a.lon) <= 180, a.code);
+    assert.ok(isZone(zoneOf(a.country, a.lon)), `${a.code} ${a.country}`);
+  }
+  assert.equal(nearAirports(airports, GRAZ)[0].code, 'GRZ');
+});
+
+test('unusable answers from services are skipped', () => {
+  assert.equal(readPlace({ name: 'X', lat: 'a', lon: 1 }), null);
+  assert.equal(readPlace(null), null);
+  assert.equal(readFlight({ flights: [] }), null);
+  assert.equal(readItinerary({ legs: [] }), null);
+  const [it] = fakeItineraries({ from: GRAZ, to: HAMBURG, time: NOW, arriveBy: false });
+  it.legs[1].cancelled = true;
+  assert.equal(readItinerary(it), null);
+});

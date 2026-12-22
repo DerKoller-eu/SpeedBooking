@@ -1,0 +1,16 @@
+configuration:
+  serpapi_key:
+    name: SerpApi-Schlüssel (optional)
+    description: Nötig für echte Flugzeiten. Kostenloses Konto auf serpapi.com. Ohne Schlüssel zeigt die App mögliche Flugstrecken nur als Schätzung.
+  appointment_buffer:
+    name: Puffer vor dem Termin (Minuten)
+    description: So lange vor dem Beginn willst du am Ziel sein.
+  airport_checkin:
+    name: Zeit am Flughafen (Minuten)
+    description: Vom Eintreffen im Terminal bis zum Abflug.
+  earliest_departure:
+    name: Früheste Abfahrt (HH:MM)
+    description: Müsstest du früher los, plant die App die Anreise am Vortag.
+  latest_return:
+    name: Späteste Heimkehr (HH:MM)
+    description: Kämst du später an, plant die App die Rückreise am nächsten Tag.

@@ -1,0 +1,16 @@
+configuration:
+  serpapi_key:
+    name: SerpApi key (optional)
+    description: Needed for real flight times. Free account at serpapi.com. Without a key the app only shows estimated flight routes.
+  appointment_buffer:
+    name: Buffer before the appointment (minutes)
+    description: How long before the start you want to be there.
+  airport_checkin:
+    name: Time at the airport (minutes)
+    description: From reaching the terminal to take-off.
+  earliest_departure:
+    name: Earliest departure (HH:MM)
+    description: If you had to leave earlier, the app plans the trip for the day before.
+  latest_return:
+    name: Latest return (HH:MM)
+    description: If you got home later, the app plans the return for the next day.

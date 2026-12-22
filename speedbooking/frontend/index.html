@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>SpeedBooking</title>
+  <link rel="stylesheet" href="./style.css?v={{version}}">
+</head>
+<body>
+  <form id="trip" class="sign" novalidate>
+    <h1>Wohin musst du?</h1>
+    <div class="route">
+      <div class="field place">
+        <label for="from">Von</label>
+        <input id="from" type="text" placeholder="Adresse, Firma oder Ort" autocomplete="off" autocorrect="off" spellcheck="false"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="from-list" enterkeyhint="search" aria-describedby="problem">
+        <ul id="from-list" role="listbox" aria-label="Vorschläge für den Start" hidden></ul>
+      </div>
+      <div class="field place">
+        <label for="to">Nach</label>
+        <input id="to" type="text" placeholder="Adresse, Firma oder Ort" autocomplete="off" autocorrect="off" spellcheck="false"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="to-list" enterkeyhint="search" aria-describedby="problem">
+        <ul id="to-list" role="listbox" aria-label="Vorschläge für das Ziel" hidden></ul>
+      </div>
+      <button type="button" id="swap" aria-label="Start und Ziel tauschen">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <div class="times">
+      <div class="field"><label for="start">Termin beginnt</label><input id="start" type="datetime-local"></div>
+      <div class="field"><label for="end">Termin endet</label><input id="end" type="datetime-local"></div>
+    </div>
+    <button type="submit" id="go">Schnellste Route suchen</button>
+    <p id="problem" class="problem" role="alert" hidden></p>
+  </form>
+  <main id="result" aria-busy="false"></main>
+  <footer>
+    <p>Fahrpläne und Adressen: <a href="https://transitous.org/sources/" target="_blank" rel="noopener noreferrer">Transitous</a>.
+      Karten: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap-Mitwirkende</a>.
+      Fahrzeiten: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener noreferrer">OSRM, FOSSGIS</a>.
+      <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Kartenfehler melden</a></p>
+    <p><span id="version"></span> <a href="https://github.com/DerKoller-eu/SpeedBooking" target="_blank" rel="noopener noreferrer">Quellcode (AGPL-3.0)</a></p>
+  </footer>
+  <script type="module" src="./app.js?v={{version}}"></script>
+</body>
+</html>

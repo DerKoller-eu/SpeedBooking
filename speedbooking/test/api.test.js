@@ -1,0 +1,107 @@
+// The running server: requests, answers and protection
+import test, { after, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { GRAZ, inDays, startServer, startServices, trip } from './helpers.js';
+
+const KEY = 'geheimer-test-schluessel';
+let services, app;
+before(async () => {
+  services = await startServices();
+  app = await startServer({ env: services.env, options: { serpapi_key: KEY } });
+});
+after(async () => { await app.stop(); await services.stop(); });
+beforeEach(() => { services.requests.length = 0; services.state.fail = null; services.state.places = null; });
+
+test('finds places while typing', async () => {
+  const list = await (await app.get('/api/places?text=haupt')).json();
+  assert.equal(list[0].name, 'Hauptplatz 1');
+  assert.equal(list[0].detail, 'Graz, AT');
+  assert.equal(list[0].tz, 'Europe/Vienna');
+});
+
+test('plans a trip with car, train and flight', async () => {
+  const res = await app.plan(trip());
+  assert.equal(res.status, 200);
+  const p = await res.json();
+  assert.deepEqual([...new Set(p.options.map(o => o.type))].sort(), ['car', 'plane', 'train']);
+});
+
+test('services see the app name, only SerpApi sees the key', async () => {
+  await app.plan(trip({ to: { ...trip().to, lat: 53.56 } }));
+  assert.ok(services.requests.length > 3);
+  for (const r of services.requests) {
+    assert.match(r.headers['user-agent'], /^SpeedBooking\/\S+ \(\+https:\/\/github\.com\//);
+    assert.equal(JSON.stringify(r).includes(KEY), r.path === '/search.json', r.path);
+  }
+});
+
+test('the key never reaches the browser or the log', async () => {
+  services.state.fail = 'serpapi';
+  const body = await (await app.plan(trip({ start: `${inDays(30)}T13:00`, end: `${inDays(30)}T16:00` }))).text();
+  assert.match(body, /lehnt den Schlüssel ab/);
+  const pages = await Promise.all(['/', '/api/info', '/app.js'].map(async p => (await app.get(p)).text()));
+  for (const text of [body, app.output(), ...pages]) assert.ok(!text.includes(KEY));
+});
+
+test('rejects wrong input with an explanation', async () => {
+  const own = await startServer({ env: services.env });
+  try {
+    const cases = [
+      [{ ...trip(), from: null }, /Startadresse/],
+      [{ ...trip(), to: { name: 'x', lat: 999, lon: 0, tz: 'Europe/Vienna' } }, /Zieladresse/],
+      [{ ...trip(), to: { ...GRAZ, tz: '../../etc/passwd' } }, /Zeitzone/],
+      [{ ...trip(), end: trip().start }, /nach dem Beginn/],
+      [{ ...trip(), start: '2020-01-01T10:00' }, /Vergangenheit/],
+      [{ ...trip(), start: ['x'] }, /Beginn und Ende/]
+    ];
+    for (const [body, message] of cases) {
+      const res = await own.plan(body);
+      assert.equal(res.status, 400);
+      assert.match((await res.json()).error, message);
+    }
+    assert.equal((await own.plan(trip())).status, 429, 'more than 6 searches a minute are refused');
+  } finally { await own.stop(); }
+});
+
+test('only the Ingress proxy may connect', async () => {
+  const locked = await startServer({ env: { ...services.env, ALLOWED_PROXY_IPS: '172.30.32.2' } });
+  try {
+    for (const p of ['/', '/api/info', '/app.js']) {
+      const res = await fetch(locked.base + p, { headers: { 'X-Forwarded-For': '172.30.32.2' } });
+      assert.equal(res.status, 403, p);
+    }
+  } finally { await locked.stop(); }
+});
+
+test('security headers, no server files, no foreign forms', async () => {
+  const res = await app.get('/');
+  assert.match(res.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.headers.get('x-powered-by'), null);
+  assert.ok(!(await res.text()).includes('{{version}}'));
+  for (const p of ['/../config.yaml', '/%2e%2e/config.yaml', '/..%2fbackend%2fserver.js', '/data/options.json']) {
+    assert.ok([400, 403, 404].includes((await app.get(p)).status), p);
+  }
+  // Other websites can only send simple forms, never JSON
+  const form = await fetch(`${app.base}/api/plan`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(trip()) });
+  assert.equal(form.status, 400);
+});
+
+test('address service down: clear message', async () => {
+  services.state.fail = 'transitous';
+  const res = await app.get('/api/places?text=irgendwo');
+  assert.equal(res.status, 502);
+  assert.match((await res.json()).error, /Transitous/);
+});
+
+test('version, options and translations fit together', () => {
+  const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const config = read('config.yaml'), version = config.match(/^version: "(\d{12})"$/m)?.[1];
+  assert.ok(version, 'version has the format YYYYMMDDHHMM');
+  assert.match(read('CHANGELOG.md'), new RegExp(`^## ${version}$`, 'm'));
+  const keys = [...config.split('schema:')[1].matchAll(/^  (\w+):/gm)].map(m => m[1]);
+  assert.ok(keys.length);
+  for (const lang of ['de', 'en']) for (const k of keys) assert.match(read(`translations/${lang}.yaml`), new RegExp(`^  ${k}:$`, 'm'));
+  assert.doesNotMatch(config, /^(ports|host_network|privileged|full_access|homeassistant_api|hassio_api|map):/m);
+});

@@ -1,0 +1,57 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: speedbooking
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26" # same as the Docker image
+          cache: npm
+          cache-dependency-path: speedbooking/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run check
+      - run: shellcheck run.sh
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: docker build -t speedbooking:ci speedbooking
+      - name: Start like Home Assistant does
+        run: |
+          mkdir data
+          echo '{"serpapi_key":"","appointment_buffer":30,"airport_checkin":90,"earliest_departure":"05:00","latest_return":"23:00"}' > data/options.json
+          sudo chown root:root data/options.json && sudo chmod 600 data/options.json
+          docker run -d --name app -v "$PWD/data:/data" speedbooking:ci
+          for i in $(seq 1 20); do docker logs app 2>&1 | grep -q "is running" && break; sleep 1; done
+          docker logs app
+          docker logs app 2>&1 | grep -q "is running"
+      - name: Foreign containers get no access
+        run: docker exec app sh -c 'wget -S -O- http://127.0.0.1:8099/api/info 2>&1 || true' | grep " 403"
+      - name: The server does not run as root
+        run: |
+          uid=$(docker exec app sh -c 'for p in /proc/[0-9]*; do [ "$(cat $p/comm)" = node ] || [ "$(cat $p/comm)" = MainThread ] || continue; awk "/^Uid/{print \$2}" $p/status; done' | sort -u)
+          echo "uid: $uid"
+          test "$uid" = 1000

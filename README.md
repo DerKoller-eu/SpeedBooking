@@ -1,0 +1,74 @@
+# SpeedBooking
+
+**Die schnellste Route von Tür zu Tür, als App für Home Assistant.**
+
+Du gibst zwei Adressen und deinen Termin ein. SpeedBooking sucht selbst, was infrage kommt: Auto, Bahn und Bus, passende Flughäfen auf beiden Seiten und die letzte Meile mit Taxi, Mietwagen oder Öffis. Sortiert wird nach der Zeit, die du hin und zurück wirklich unterwegs bist.
+
+*SpeedBooking is a self-hosted, open source door-to-door travel planner that runs as a Home Assistant app. Enter two addresses and an appointment; it compares car, train, bus and flights including the first and last mile, and ranks them by total travel time. User interface in German.*
+
+## Was die App macht
+
+- **Nur vier Angaben:** Start, Ziel, Beginn und Ende des Termins.
+- **Von Tür zu Tür:** mit Weg zum Flughafen, Parken, Check-in, Umsteigen und letzter Meile.
+- **Übernachtung erkannt:** Geht es sich am selben Tag nicht aus, plant sie die Anreise am Vortag oder die Rückreise am nächsten Tag und sagt das dazu.
+- **Ehrlich bei Schätzungen:** Zeiten aus Fahr- und Flugplänen stehen ohne Zusatz, alles andere mit „ca.“.
+- **Läuft bei dir zu Hause:** kein Konto, keine Werbung, keine Statistik.
+
+Stand: erste Version. Preise und Buchung sind noch nicht enthalten.
+
+## Installieren
+
+1. In Home Assistant: Einstellungen → Apps → App Store → ⋮ → Repositorys.
+2. Diese Adresse hinzufügen:
+   ```
+   https://github.com/DerKoller-eu/SpeedBooking
+   ```
+3. SpeedBooking auswählen, installieren und starten. „In Seitenleiste anzeigen“ einschalten.
+
+Voraussetzung ist Home Assistant OS (oder Supervised) auf `aarch64` oder `amd64`.
+
+Ein Schlüssel ist nicht nötig. Nur für **echte Flugzeiten** brauchst du ein kostenloses Konto bei [SerpApi](https://serpapi.com/) und trägst den Schlüssel in der App-Konfiguration ein. Mehr dazu in der [Anleitung](speedbooking/DOCS.md).
+
+## Woher die Daten kommen
+
+| Dienst | Wofür | Quellenangabe und Regeln |
+|---|---|---|
+| [Transitous](https://transitous.org/) | Adressen, Bahn, Bus, Öffis | [Quellen](https://transitous.org/sources/), [Regeln](https://transitous.org/api/): nur nicht kommerziell und Open Source |
+| [OSRM bei FOSSGIS](https://routing.openstreetmap.de/about.html) | Fahrzeiten mit dem Auto | höchstens eine Abfrage pro Sekunde, keine starke Nutzung |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Kartendaten hinter beiden | © OpenStreetMap-Mitwirkende, ODbL |
+| [SerpApi](https://serpapi.com/) (freiwillig) | Flugzeiten aus Google Flights | eigenes Konto, [Bedingungen](https://serpapi.com/legal) |
+| [OurAirports](https://ourairports.com/data/) | Liste der Flughäfen (Europa) | gemeinfrei, liegt der App bei |
+
+Die App hält die Grenzen dieser Dienste ein, merkt sich Antworten und nennt die Quellen auf jeder Seite. Danke an alle, die sie betreiben.
+
+## Datenschutz und Sicherheit
+
+- Start, Ziel und Reisezeit gehen an Transitous, Koordinaten an OSRM. SerpApi erhält nur Flughäfen und Datum. Sonst verlässt nichts dein Home Assistant.
+- Erreichbar ist die App nur über die Anmeldung von Home Assistant. Sie öffnet keinen eigenen Port und hat keinen Zugriff auf deine Geräte, Dateien oder die Home-Assistant-API.
+- Zuletzt gesuchte Orte liegen nur in deinem Browser.
+
+Sicherheitslücke gefunden? Siehe [SECURITY.md](SECURITY.md).
+
+## Entwickeln und testen
+
+```bash
+cd speedbooking
+npm ci
+npm test            # Routensuche, Server, Schutz
+npm run test:ui     # Oberfläche im iPhone-Format (einmal vorher: npx playwright install chromium)
+npm start           # http://localhost:8099
+```
+
+Die Tests ersetzen alle fremden Dienste durch Nachbauten und brauchen kein Internet. GitHub führt sie bei jeder Änderung aus und baut dabei auch das Docker-Image.
+
+## Lizenz
+
+SpeedBooking steht unter der [GNU Affero General Public License 3.0](LICENSE) (nur Version 3). Du darfst die App nutzen, ändern und weitergeben. Wer eine geänderte Fassung weitergibt oder anderen über ein Netzwerk anbietet, muss deren Quellcode offenlegen. Für eine Nutzung zu anderen Bedingungen kann der Rechteinhaber eine eigene kommerzielle Lizenz vergeben. Damit das möglich bleibt, werden Code-Beiträge derzeit nur nach vorheriger Absprache angenommen. Fehlermeldungen und Ideen sind jederzeit willkommen.
+
+Die Lizenz gilt für den Code, **nicht für die Dienste**. Vor einer kommerziellen Nutzung müssten sie geklärt oder ersetzt werden:
+
+- **Transitous** schließt kommerzielle Nutzung aus. Ersatz: eigener Server mit [MOTIS](https://github.com/motis-project/motis) (Fahrplandaten je Quelle prüfen) oder ein bezahlter Dienst.
+- **OSRM bei FOSSGIS** ist ein Gemeinschaftsserver ohne Garantie. Ersatz: eigener OSRM-Server oder ein bezahlter Dienst.
+- **SerpApi** untersagt den Weiterverkauf des Dienstes ohne schriftliche Erlaubnis. Eine kommerzielle Nutzung vorher klären oder einen lizenzierten Flugdatenanbieter verwenden.
+
+Mitgeliefert: Schrift Barlow ([SIL Open Font License](speedbooking/frontend/fonts/OFL-Barlow.txt)), Flughafenliste von OurAirports. Verwendete Bibliothek: Express (MIT).
