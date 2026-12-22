@@ -51,6 +51,12 @@ test('strange answers are an error of the service, not a crash', async () => {
   }
 });
 
+test('one suggestion per address', async () => {
+  const p = { type: 'ADDRESS', name: 'Hauptplatz 1', country: 'AT', lon: 15, tokens: [], areas: [] };
+  services.state.places = [{ ...p, lat: 47 }, { ...p, lat: 47.001 }, { ...p, name: 'Hauptplatz 2', lat: 47 }];
+  assert.deepEqual((await make().geocode('haupt')).map(x => x.name), ['Hauptplatz 1', 'Hauptplatz 2']);
+});
+
 test('daily limits count only real requests', async () => {
   const src = make({ perDay: { transit: 2, flights: 1 } });
   await src.transit(ride(1));

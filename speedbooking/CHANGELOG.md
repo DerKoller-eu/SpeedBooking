@@ -1,5 +1,11 @@
 # Changelog
 
+## 202612230005
+Erster Abgleich mit den echten Diensten.
+
+- Umstiege stehen als ein Schritt im Ablauf, Taxi- und Autofahrten zum Bahnhof nennen ihr Ziel.
+- Jede Adresse erscheint nur noch einmal in den Vorschlägen.
+
 ## 202612222350
 Ergebnis der ersten Sicherheitsprüfung.
 

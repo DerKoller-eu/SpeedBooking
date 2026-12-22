@@ -46,6 +46,7 @@ Zuletzt gesuchte Orte liegen nur in deinem Browser. Antworten der Dienste bleibe
 ## Grenzen
 
 - Zum Schutz der Gratisdienste stellt die App in 24 Stunden höchstens 500 Fahrplan- und 40 Flugabfragen. Das reicht für mindestens zehn verschiedene Reisen mit Flügen, ohne Flüge für deutlich mehr. Ein Neustart setzt den Zähler zurück.
+- „Bahn mit Auto/Taxi zum Bahnhof“ kann hin und zurück verschiedene Bahnhöfe nutzen. Dann passt es nur, wenn dich jemand bringt oder du ein Taxi nimmst.
 - Flughäfen sind derzeit nur für Europa hinterlegt.
 - Fahrpläne reichen oft nur einige Wochen voraus.
 - Fällt ein Dienst aus, rechnet die App mit den übrigen weiter und sagt, was fehlt.

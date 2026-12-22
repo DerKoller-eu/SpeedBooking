@@ -146,6 +146,26 @@ test('airport list: valid codes, coordinates and time zones', () => {
   assert.equal(nearAirports(airports, GRAZ)[0].code, 'GRZ');
 });
 
+// Shape of real answers: nameless drop-off points, short walks between trains
+test('steps have names and changing trains is one step', async () => {
+  const at = m => new Date(Date.parse('2027-01-26T00:00:00Z') + m * 60000).toISOString();
+  const legs = t => [['CAR_DROPOFF', 0, 12, 'START', ''], ['WALK', 12, 15, '', 'Bahnhof A'], ['HIGHSPEED_RAIL', 15, 90, 'Bahnhof A', 'Bahnhof B', 'ICE 1'],
+    ['WALK', 90, 95, 'Bahnhof B', 'Bahnhof B'], ['HIGHSPEED_RAIL', 98, 180, 'Bahnhof B', 'Bahnhof C', 'ICE 2'], ['CAR_DROPOFF', 180, 190, 'Bahnhof C', ''], ['WALK', 190, 191, '', 'END']]
+    .map(([mode, a, b, x, y, line]) => ({ mode, startTime: at(t + a), endTime: at(t + b), from: { name: x }, to: { name: y }, displayName: line }));
+  const transit = async q => {
+    const t = q.arriveBy ? 480 : 960;
+    return [readItinerary({ startTime: at(t), endTime: at(t + 191), transfers: 1, legs: legs(t) })];
+  };
+  const p = await plan({}, source({ transit }));
+  const o = p.options.find(x => x.type === 'train');
+  checkOption(o);
+  assert.deepEqual(o.out.steps.map(s => s.text), ['Auto oder Taxi bis Bahnhof A', 'Zu Fuß bis Bahnhof A', 'Bahnhof A – Bahnhof B',
+    'Umsteigen in Bahnhof B', 'Bahnhof B – Bahnhof C', 'Taxi bis Rathausmarkt 1', 'Zu Fuß bis Rathausmarkt 1']);
+  assert.equal(o.out.steps[3].min, 8);
+  assert.equal(o.back.steps[0].kind, 'taxi');
+  assert.equal(o.back.steps.at(-2).kind, 'car');
+});
+
 test('unusable answers from services are skipped', () => {
   assert.equal(readPlace({ name: 'X', lat: 'a', lon: 1 }), null);
   assert.equal(readPlace(null), null);

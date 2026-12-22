@@ -113,7 +113,7 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
     return u;
   };
 
-  const geocodeUrl = text => query(base.transitous, '/api/v1/geocode', { text, language: 'de', numResults: 6 });
+  const geocodeUrl = text => query(base.transitous, '/api/v1/geocode', { text, language: 'de', numResults: 12 });
   const roadsUrl = points => query(base.osrm, `/table/v1/driving/${points.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}`,
     { annotations: 'duration,distance' });
   function transitUrl({ from, to, time, arriveBy, drive = false, window = 7200 }) {
@@ -133,7 +133,12 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
     return geoCache(key, async () => {
       const r = await get('Transitous', geocodeUrl(text.trim()), 8000);
       if (!r.ok || !Array.isArray(r.body)) throw new SourceError('Transitous', `meldet Fehler ${r.status}`, r.status);
-      return read('Transitous', () => r.body.map(readPlace).filter(Boolean));
+      return read('Transitous', () => {
+        // One address can have several entrances; one suggestion is enough
+        const places = new Map();
+        for (const p of r.body.map(readPlace)) if (p && !places.has(`${p.name}|${p.detail}`)) places.set(`${p.name}|${p.detail}`, p);
+        return [...places.values()].slice(0, 6);
+      });
     });
   }
 

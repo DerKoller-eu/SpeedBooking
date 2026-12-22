@@ -323,23 +323,36 @@ const gap = (from, to, text = 'Warten') => (to - from >= MIN
   ? [{ kind: 'wait', min: Math.round((to - from) / MIN), start: from, end: to, text, estimated: false }] : []);
 const withGap = (from, steps) => [...gap(from, steps[0].start), ...steps];
 
-// Timetable legs -> steps, with waiting times in between. homeLeg: which leg ('first', 'last') touches home
+// Timetable legs -> steps, with waiting times in between. homeLeg: at which end ('first', 'last') home is
 function transitSteps(it, from, to, homeLeg) {
-  const place = n => (n === 'START' ? from.name : n === 'END' ? to.name : n);
-  const steps = [];
-  it.legs.forEach((l, i) => {
-    const min = Math.round((l.end - l.start) / MIN), street = STREET.has(l.mode);
-    if (steps.length) steps.push(...gap(steps[steps.length - 1].end, l.start, 'Umsteigen'));
-    if (street && min < 1 && steps.length) return;
-    const base = { min, start: l.start, end: l.end, estimated: street };
-    if (l.mode === 'WALK') steps.push({ ...base, kind: 'walk', text: `Zu Fuß bis ${place(l.to)}` });
-    else if (street) {
-      // Taxis only exist at the destination; at home it can also be the own car
-      const home = (homeLeg === 'first' && i === 0) || (homeLeg === 'last' && i === it.legs.length - 1);
-      steps.push({ ...base, kind: home ? 'car' : 'taxi', text: `${home ? 'Auto oder Taxi' : 'Taxi'} bis ${place(l.to)}` });
+  const { legs } = it, steps = [];
+  const isRide = l => !STREET.has(l.mode);
+  const firstRide = legs.findIndex(isRide), lastRide = legs.findLastIndex(isRide);
+  // Drop-off points have no name; then the end of the following walk says where it goes
+  const goal = i => {
+    const name = legs[i].to || legs[i + 1]?.to || '';
+    return name === 'END' || !name ? to.name : name === 'START' ? from.name : name;
+  };
+  legs.forEach((l, i) => {
+    const min = Math.round((l.end - l.start) / MIN), last = steps.at(-1);
+    const base = { min, start: l.start, end: l.end, estimated: !isRide(l) };
+    if (l.mode === 'WALK' && i > firstRide && i < lastRide && min <= 7) {
+      // A short walk between two rides is part of changing trains
+      steps.push({ ...base, kind: 'wait', text: `Umsteigen in ${goal(i)}`, estimated: false });
+      return;
+    }
+    if (last && l.start - last.end >= MIN) {
+      if (last.kind === 'wait') Object.assign(last, { end: l.start, min: Math.round((l.start - last.start) / MIN) });
+      else steps.push(...gap(last.end, l.start, i > firstRide && isRide(l) ? 'Umsteigen' : 'Warten'));
+    }
+    if (l.mode === 'WALK') {
+      if (min >= 1 || !steps.length) steps.push({ ...base, kind: 'walk', text: `Zu Fuß bis ${goal(i)}` });
+    } else if (!isRide(l)) {
+      const home = homeLeg === 'first' ? i < firstRide : homeLeg === 'last' && i > lastRide;
+      steps.push({ ...base, kind: home ? 'car' : 'taxi', text: `${home ? 'Auto oder Taxi' : 'Taxi'} bis ${goal(i)}` });
     } else {
       steps.push({ ...base, kind: ['BUS', 'COACH'].includes(l.mode) ? 'bus' : 'train',
-        text: `${place(l.from)} – ${place(l.to)}`, note: l.line || NAMES[l.mode] || 'Zug' });
+        text: `${l.from} – ${l.to}`, note: l.line || NAMES[l.mode] || 'Zug' });
     }
   });
   return steps;
