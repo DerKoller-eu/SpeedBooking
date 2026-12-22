@@ -110,6 +110,16 @@ h2:focus { outline: none; }
 .head h3 { font-size: 1.176rem; line-height: 1.2; font-weight: 700; }
 .head strong { font-size: 1.176rem; font-weight: 700; white-space: nowrap; }
 .first .head h3, .first .head strong { font-size: 1.471rem; }
+.second { display: flex; justify-content: space-between; gap: 12px; color: var(--soft); }
+.second span:last-child { white-space: nowrap; }
+.controls { display: flex; align-items: center; gap: 10px; padding-bottom: 14px; }
+.controls label { margin-left: auto; }
+.switch { display: flex; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
+.switch button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; }
+.switch button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 700; }
+.switch :focus-visible { outline-offset: -5px; }
+.switch button[aria-pressed="true"]:focus-visible { outline-color: var(--sign); }
+#people { min-height: 48px; min-width: 60px; padding: 0 12px; font: inherit; color: var(--ink); background: var(--sheet); border: 2px solid var(--ink); border-radius: 6px; }
 .way { margin-top: 12px; }
 .way p { display: flex; justify-content: space-between; gap: 12px; }
 .way p span:last-child { color: var(--soft); white-space: nowrap; }
@@ -127,6 +137,11 @@ h2:focus { outline: none; }
 .remark { margin-top: 10px; padding-left: 10px; border-left: 4px solid var(--sign); }
 
 details { margin-top: 8px; }
+details + details { margin-top: 0; }
+.costs li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.costs li div span { display: block; font-size: 0.882rem; color: var(--soft); }
+.costs li b { font-weight: 500; white-space: nowrap; }
+.costs .sum, .costs .sum b { font-weight: 700; }
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 details h4 { margin: 10px 0 4px; font-size: 1rem; font-weight: 700; }

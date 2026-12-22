@@ -137,13 +137,13 @@ $('trip').addEventListener('submit', async e => {
   document.activeElement?.blur();
   $('go').disabled = true;
   result.setAttribute('aria-busy', 'true');
-  result.replaceChildren(el('p', { class: 'working', role: 'status' }, 'Straßen, Fahrpläne und Flughäfen werden verglichen. Das kann bis zu einer Minute dauern.'));
+  result.replaceChildren(el('p', { class: 'working', role: 'status' }, 'Straßen, Fahrpläne, Flüge und Hotels werden verglichen. Das kann bis zu einer Minute dauern.'));
   result.scrollIntoView({ block: 'nearest', behavior });
   try {
-    const plan = await api('plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip) });
+    const answer = await api('plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip) });
     remember(trip.from, trip.to);
     store.set('last', { from: trip.from, to: trip.to });
-    render(plan);
+    render(answer);
     result.querySelector('h2').focus({ preventScroll: true }); // so that screen readers continue here
     result.scrollIntoView({ block: 'start', behavior });
   } catch (err) {
@@ -166,16 +166,37 @@ const clock = (ms, tz) => new Date(ms).toLocaleTimeString('de-AT', { timeZone: t
 const day = (ms, tz) => new Date(ms).toLocaleDateString('de-AT', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).replace(/^(\S+?)\.?, /, '$1 ');
 const LEGEND = [['car', 'Auto'], ['train', 'Bahn, Bus'], ['plane', 'Flug'], ['taxi', 'Taxi'], ['walk', 'Zu Fuß'], ['wait', 'Warten, Umsteigen']];
 
-function render({ options, hints, notes, zones }) {
+const euro = v => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v);
+const cents = v => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' }).format(v);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const MAX_PEOPLE = 4; // one car, one taxi
+
+// What a trip costs for n travellers. Every item has a part for the group and one per person.
+const amount = (i, n) => i.fixed + i.person * n;
+const spent = (o, n) => o.costs.items.reduce((sum, i) => sum + amount(i, n), 0);
+const cost = (o, n) => spent(o, n) + o.costs.time * n;
+
+let plan = null;
+const view = { by: store.get('by') === 'cost' ? 'cost' : 'time', people: 1 };
+
+function render(next) {
+  if (next) plan = next;
+  const { hints, notes, zones, hotel } = plan, n = view.people, byCost = view.by === 'cost';
+  // Routes with an unknown price cannot win on costs
+  const options = byCost ? [...plan.options].sort((a, b) => a.costs.open - b.costs.open || cost(a, n) - cost(b, n)) : plan.options;
   const scale = Math.max(1, ...options.flatMap(o => [o.out.min + o.out.wait, o.back.min + o.back.wait]));
   const best = options[0], out = [];
   if (best) {
+    const time = best.costs.hourly > 0;
+    const headline = !byCost ? `Am schnellsten: ${best.title}` : best.costs.open ? 'Bei allen Routen fehlt ein Preis' : `Am günstigsten: ${best.title}`;
     out.push(el('div', { class: 'answer' },
-      el('h2', { tabindex: -1 }, `Am schnellsten: ${best.title}`),
-      el('p', {}, `Zeit von Tür zu Tür, hin und zurück. Uhrzeiten gelten am jeweiligen Ort.`)));
+      el('h2', { tabindex: -1 }, headline),
+      el('p', {}, byCost ? `Ausgaben${time ? ` und Reisezeit (${cents(best.costs.hourly)} je Stunde)` : ''}, hin und zurück${n > 1 ? `, für ${n} Reisende` : ''}.`
+        : 'Zeit von Tür zu Tür, hin und zurück. Uhrzeiten gelten am jeweiligen Ort.')), controls());
     out.push(...options.map((o, i) => option(o, i === 0, scale, zones)));
     const used = new Set(options.flatMap(o => [...o.out.steps, ...o.back.steps].map(s => ({ bus: 'train', rental: 'car' })[s.kind] ?? s.kind)));
     out.push(el('div', { class: 'legend' }, LEGEND.filter(([k]) => used.has(k)).map(([k, t]) => el('span', {}, el('i', { class: k }), t))));
+    if (hotel) out.push(el('section', { class: 'block', id: 'hotel' }, el('h3', {}, 'Hotel'), hotelText(hotel, zones.to).map(t => el('p', {}, t))));
   } else {
     out.push(el('div', { class: 'answer' }, el('h2', { tabindex: -1 }, 'Keine Route gefunden')));
   }
@@ -184,19 +205,60 @@ function render({ options, hints, notes, zones }) {
       el('p', {}, 'Nur aus Entfernungen geschätzt, je Richtung. Ob es diese Flüge gibt, ist nicht geprüft. Für echte Flugzeiten trage in der App-Konfiguration einen SerpApi-Schlüssel ein.'),
       el('ul', {}, hints.map(h => el('li', {}, el('span', {}, `${h.fromName} – ${h.toName}`), el('span', {}, `ca. ${duration(h.min)}`))))));
   }
-  if (notes.length) out.push(el('section', { class: 'block' }, el('h3', {}, 'Hinweise'), notes.map(n => el('p', {}, n)), el('p', {}, 'Fehlt etwas? „Dienste prüfen“ weiter unten zeigt, welcher Dienst antwortet.')));
+  if (notes.length) out.push(el('section', { class: 'block' }, el('h3', {}, 'Hinweise'), notes.map(t => el('p', {}, t)), el('p', {}, 'Fehlt etwas? „Dienste prüfen“ weiter unten zeigt, welcher Dienst antwortet.')));
   $('result').replaceChildren(...out);
 }
 
+// Sorting and travellers only rearrange the result, nothing is searched again
+function controls() {
+  const change = (id, apply) => { apply(); render(); $(id).focus({ preventScroll: true }); };
+  const by = (key, text) => el('button', { type: 'button', id: `by-${key}`, 'aria-pressed': String(view.by === key),
+    onclick: () => change(`by-${key}`, () => { view.by = key; store.set('by', key); }) }, text);
+  const people = el('select', { id: 'people', onchange: e => { const n = Number(e.target.value); change('people', () => { view.people = n; }); } },
+    Array.from({ length: MAX_PEOPLE }, (_, i) => el('option', { value: i + 1, selected: view.people === i + 1 }, String(i + 1))));
+  return el('div', { class: 'controls' },
+    el('div', { class: 'switch', role: 'group', 'aria-label': 'Sortieren nach' }, by('time', 'Zeit'), by('cost', 'Kosten')),
+    el('label', { for: 'people' }, 'Reisende'), people);
+}
+
+function hotelText(h, tz) {
+  const date = d => day(Date.parse(`${d}T12:00:00Z`), tz);
+  const limits = [h.stars && `ab ${plural(h.stars, 'Stern', 'Sternen')}`, h.max && `bis ${euro(h.max)} je Nacht`].filter(Boolean).join(' und ');
+  const nights = `${date(h.checkin)} bis ${date(h.checkout)}`;
+  if (h.state === 'found') {
+    return [`${h.name}: ${cents(h.price)} je Nacht${h.class ? `, ${plural(h.class, 'Stern', 'Sterne')}` : ''}, ${String(h.km).replace('.', ',')} km Luftlinie vom Ziel.`,
+      `${nights}: günstigster Treffer bei Google Hotels${limits ? ` ${limits}` : ''}. Prüfe den Preis vor dem Buchen.`];
+  }
+  if (h.state === 'none') {
+    return [`Für ${nights} wurde in der Nähe des Ziels kein Hotel ${limits || 'mit Preis'} gefunden.`,
+      h.cheapest && `Das günstigste mit genug Sternen kostet ${cents(h.cheapest)} je Nacht. Es ist nicht eingerechnet, die Kosten sind ohne Hotel angegeben.`,
+      !h.cheapest && 'Die Kosten sind ohne Hotel angegeben.', 'Die Grenzen änderst du in der App-Konfiguration.'].filter(Boolean);
+  }
+  const why = { key: 'Für echte Hotelpreise trage in der App-Konfiguration einen SerpApi-Schlüssel ein.', town: 'Zum Ziel ist kein Ortsname bekannt. Wähle es noch einmal aus den Vorschlägen aus.',
+    failed: 'Die Hotelsuche hat gerade nicht geklappt.' }[h.reason];
+  return [`Gerechnet mit ${euro(h.price)} je Nacht${h.max ? ', deinem Höchstpreis' : ', einer Annahme'}. Ob es dafür ein Hotel gibt, ist nicht geprüft.`, why];
+}
+
 function option(o, first, scale, zones) {
+  const n = view.people, byCost = view.by === 'cost', { items, time, open } = o.costs;
   const nights = [o.out.night && 'Anreise am Vortag', o.back.night && 'Rückreise am nächsten Tag'].filter(Boolean);
+  const money = v => `${open ? 'ab ' : 'ca. '}${euro(v)}`;
+  const split = time > 0 ? `${euro(spent(o, n))} Ausgaben, ${euro(time * n)} Reisezeit` : 'nur Ausgaben';
   return el('article', { class: first ? 'option first' : 'option' },
-    el('div', { class: 'head' }, el('h3', {}, o.title), el('strong', {}, duration(o.total))),
+    el('div', { class: 'head' }, el('h3', {}, o.title), el('strong', {}, byCost ? money(cost(o, n)) : duration(o.total))),
+    el('p', { class: 'second' }, el('span', {}, byCost ? split : `Ausgaben${n > 1 ? ` für ${n} Reisende` : ''}`), el('span', {}, byCost ? duration(o.total) : money(spent(o, n)))),
     way('Hin', o.out, 'out', scale, zones.from, zones.to),
     way('Zurück', o.back, 'back', scale, zones.to, zones.from),
-    nights.length > 0 && el('p', { class: 'remark' }, `Mit Übernachtung: ${nights.join(', ')}`),
+    o.nights > 0 && el('p', { class: 'remark' }, [plural(o.nights, 'Übernachtung', 'Übernachtungen'), nights.join(', ')].filter(Boolean).join(': ')),
+    items.filter(i => i.open).map(i => el('p', { class: 'remark' }, `Kosten ohne ${i.label.split(',')[0]}: ${i.note}`)),
     o.out.wait > 0 && el('p', { class: 'remark' }, `${duration(o.out.wait)} früher am Ziel als nötig, mitgezählt`),
     o.back.wait > 0 && el('p', { class: 'remark' }, `${duration(o.back.wait)} Wartezeit vor der Rückreise, mitgezählt`),
+    el('details', { class: 'costs' }, el('summary', {}, 'Kosten anzeigen'),
+      el('ul', {}, items.map(i => el('li', {}, el('div', {}, i.label, i.note && el('span', {}, i.note)),
+        el('b', {}, i.open ? 'offen' : `${i.estimated ? 'ca. ' : ''}${cents(amount(i, n))}`))),
+      el('li', { class: 'sum' }, el('div', {}, 'Ausgaben'), el('b', {}, cents(spent(o, n)))),
+      time > 0 && el('li', {}, el('div', {}, `Reisezeit, ${duration(o.total)}`, el('span', {}, `${cents(o.costs.hourly)} je Stunde und Person`)), el('b', {}, cents(time * n))),
+      time > 0 && el('li', { class: 'sum' }, el('div', {}, 'Gesamt'), el('b', {}, cents(cost(o, n)))))),
     el('details', {}, el('summary', {}, 'Ablauf anzeigen'),
       el('h4', {}, `Hin, ${day(o.out.dep, zones.from)}`), steps(o.out.steps, zones, 'out'),
       el('h4', {}, `Zurück, ${day(o.back.dep, zones.to)}`),
@@ -260,6 +322,6 @@ api('info').then(i => {
 }).catch(() => {});
 $('logout').addEventListener('click', async () => {
   await fetch('./logout', { method: 'POST' }).catch(() => {});
-  try { for (const k of ['recent', 'last']) localStorage.removeItem(`speedbooking.${k}`); } catch { /* storage blocked */ }
+  try { for (const k of ['recent', 'last', 'by']) localStorage.removeItem(`speedbooking.${k}`); } catch { /* storage blocked */ }
   location.reload();
 });

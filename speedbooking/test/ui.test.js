@@ -47,13 +47,49 @@ test('search from two addresses to the result', async () => {
   assert.match(await page.locator('.answer h2').textContent(), /^Am schnellsten: /);
   assert.ok(await page.locator('.option').count() >= 3);
   await shot('3-ergebnis');
-  await page.locator('.option.first summary').tap();
+  await page.locator('.option.first summary').last().tap();
   assert.ok(await page.locator('.option.first .steps li').count() > 4);
   assert.ok(await noOverflow(page));
   await shot('4-ablauf');
   assert.deepEqual(errors, []);
   await page.reload();
   assert.equal(await page.inputValue('#to'), 'Rathausmarkt 1, Hamburg, DE', 'remembers the last search');
+});
+
+test('costs: sorting, travellers, details, hotel', async () => {
+  const { page, errors, shot } = await open();
+  await pick(page, 'from', 'haupt');
+  await pick(page, 'to', 'rathaus');
+  await page.fill('#start', trip().start.replace('T13:00', 'T08:00'));
+  await page.fill('#end', trip().end);
+  let searches = 0;
+  page.on('request', r => { if (r.url().endsWith('/api/plan')) searches++; });
+  await page.tap('#go');
+  await page.locator('.option').first().waitFor();
+  assert.equal(await page.getAttribute('#by-time', 'aria-pressed'), 'true');
+  await page.tap('#by-cost');
+  assert.match(await page.locator('.answer h2').textContent(), /^Am günstigsten: /);
+  const prices = async () => (await page.locator('.option .head strong').allTextContents()).map(t => Number(t.replace(/\D/g, '')));
+  const one = await prices();
+  assert.deepEqual(one, [...one].sort((a, b) => a - b));
+  assert.match(await page.locator('#hotel').textContent(), /Hotel 2: €\s118,00 je Nacht, 3 Sterne/);
+  await page.selectOption('#people', '3');
+  assert.ok((await prices())[0] > one[0]);
+  await page.locator('.option.first .costs summary').tap();
+  assert.match(await page.locator('.option.first .costs').textContent(), /Hotel, 1 Nacht.*Diäten.*Ausgaben.*Reisezeit.*Gesamt/);
+  assert.ok(await noOverflow(page));
+  await shot('8-kosten');
+  assert.equal(searches, 1, 'nothing is searched again');
+  services.state.hotels = [];
+  await page.fill('#start', trip().start.replace('T13:00', 'T08:15'));
+  await page.fill('#end', trip({}).end.replace(/^.{10}/, d => new Date(Date.parse(d) + 86400000).toISOString().slice(0, 10)));
+  await page.tap('#go');
+  await page.locator('#hotel', { hasText: 'kein Hotel' }).waitFor();
+  assert.match(await page.locator('.answer h2').textContent(), /fehlt ein Preis/);
+  assert.match(await page.locator('.option').first().textContent(), /Kosten ohne Hotel: kein Hotel innerhalb/);
+  await shot('9-kein-hotel');
+  services.state.hotels = null;
+  assert.deepEqual(errors, []);
 });
 
 test('from outside: password, search, log out', async () => {

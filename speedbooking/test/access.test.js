@@ -139,6 +139,22 @@ test('odd login requests do not crash', () => run({}, async app => {
   assert.equal((await info(app)).status, 401);
 }));
 
+test('a flood of guesses does not lock out a browser that was logged in before', () => run({}, async app => {
+  const from = ip => ({ ...HTTPS, 'CF-Connecting-IP': ip });
+  const first = await login(app, PASSWORD, from('203.0.113.1'));
+  const mark = first.headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.startsWith('__Host-speedbooking-device='));
+  assert.ok(first.headers.getSetCookie().every(c => /HttpOnly; SameSite=Lax; Secure/.test(c)));
+  assert.equal((await info(app, mark, HTTPS)).status, 401, 'the mark alone opens nothing');
+  assert.equal((await info(app, mark.replace('-device', ''), HTTPS)).status, 401, 'nor as a login cookie');
+  for (let i = 0; i < 100; i++) await login(app, 'falsch', from(`198.51.${i}.1`));
+  assert.equal((await login(app, PASSWORD, from('203.0.113.2'))).status, 429, 'unknown browsers wait');
+  assert.equal((await login(app, PASSWORD, { ...from('203.0.113.2'), Cookie: `${mark}x` })).status, 429, 'a forged mark does not help');
+  for (let i = 0; i < 4; i++) assert.equal((await login(app, 'falsch', { ...from(`203.0.113.${i}`), Cookie: mark })).status, 401);
+  assert.equal((await login(app, PASSWORD, { ...from('203.0.113.2'), Cookie: mark })).status, 303);
+  for (let i = 0; i < 5; i++) await login(app, 'falsch', { ...from(`203.0.113.${i}`), Cookie: mark });
+  assert.equal((await login(app, PASSWORD, { ...from('203.0.113.77'), Cookie: mark })).status, 429, 'five guesses per known browser');
+}, { env: { TUNNEL_PEERS: '127.0.0.1' } }));
+
 test('the brake: window, overall limit, one IPv6 line is one client', () => {
   let t = 0;
   const b = createBrake({ perClient: 2, overall: 4, window: 60000, now: () => t });

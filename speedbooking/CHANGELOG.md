@@ -1,5 +1,15 @@
 # Changelog
 
+## 202612231000
+Zweite Iteration: Kosten.
+
+- Neu: Jede Route zeigt, was sie kostet. Mit „Zeit“ und „Kosten“ sortierst du um, „Kosten anzeigen“ listet alles auf: Flüge, Kilometergeld, Taxi, Mietwagen, Bahn, Hotel, Diäten und den Wert der Reisezeit.
+- Neu: Bei Übernachtungen sucht die App ein Hotel mit deinem Höchstpreis und deiner Mindestzahl an Sternen. Gibt es keines, sagt sie das und nimmt kein teureres.
+- Neu: bis zu vier Reisende. Zeigt auch deutlich günstigere Flüge zu schlechteren Zeiten.
+- Bei Terminen über mehrere Tage zählt jede Nacht am Ziel.
+- Bahnpreise sind immer eine grobe Schätzung, dafür gibt es keine freie Quelle.
+- Wer viele falsche Passwörter schickt, kann Browser nicht mehr aussperren, die schon einmal angemeldet waren.
+
 ## 202612230130
 
 - Der Cloudflare-Zusatz Rocket Loader lässt das Skript der App in Ruhe. Sonst könnte er die Seite hinter dem Tunnel lahmlegen.

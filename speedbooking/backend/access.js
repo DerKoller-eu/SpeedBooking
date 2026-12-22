@@ -6,8 +6,8 @@ import net from 'node:net';
 import express from 'express';
 
 export const MIN_PASSWORD = 12;
-const DAYS = 30, MINUTE = 60000;
-const COOKIE = 'speedbooking';
+const DAYS = 30, DEVICE_DAYS = 365, MINUTE = 60000;
+const COOKIE = 'speedbooking', DEVICE = 'speedbooking-device';
 // What the login page itself needs; it is in the public repository anyway
 const PUBLIC = new Set(['/style.css', '/fonts/barlow-500.woff2', '/fonts/barlow-700.woff2']);
 
@@ -47,12 +47,13 @@ export function createBrake({ perClient = 5, overall = 100, window = 15 * MINUTE
   const wait = (list, max) => (list.length < max ? 0 : Math.ceil((list[list.length - max] + window - now()) / MINUTE));
   return {
     // Minutes until the next try, 0 = allowed
-    blocked(key) {
+    // A known device only answers for itself, so a flood of guesses cannot lock its owner out
+    blocked(key, known = false) {
       all = recent(all);
-      return Math.max(wait(recent(clients.get(key) ?? []), perClient), wait(all, overall));
+      return Math.max(wait(recent(clients.get(key) ?? []), perClient), known ? 0 : wait(all, overall));
     },
-    failed(key) {
-      all = [...recent(all), now()];
+    failed(key, known = false) {
+      if (!known) all = [...recent(all), now()];
       for (const [k, list] of clients) if (!recent(list).length) clients.delete(k);
       clients.set(key, [...recent(clients.get(key) ?? []), now()]);
     },
@@ -65,6 +66,10 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
   const key = createHmac('sha256', secret).update(password).digest();
   const sign = text => createHmac('sha256', key).update(text).digest('base64url');
   const loggedOut = new Map(); // id -> expiry
+  // Marks a browser that has logged in before. It opens nothing, it only gets its own count of wrong
+  // passwords. Its key leaves out the password, so the mark survives a new one.
+  const deviceKey = createHmac('sha256', secret).update('speedbooking device mark').digest();
+  const signDevice = id => createHmac('sha256', deviceKey).update(id).digest('base64url');
 
   const issue = () => {
     const text = `${now() + DAYS * 24 * 60 * MINUTE}.${randomBytes(16).toString('base64url')}`;
@@ -87,13 +92,18 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
   }
   // Forging this only changes the forger's own cookie
   const isHttps = req => req.headers['x-forwarded-proto'] === 'https';
-  const cookieName = req => (isHttps(req) ? `__Host-${COOKIE}` : COOKIE);
-  const cookieOf = req => {
-    const name = `${cookieName(req)}=`;
+  const cookieName = (req, name) => (isHttps(req) ? `__Host-${name}` : name);
+  const cookieOf = (req, which) => {
+    const name = `${cookieName(req, which)}=`;
     return (req.headers.cookie ?? '').split(';').map(c => c.trim()).find(c => c.startsWith(name))?.slice(name.length);
   };
-  const setCookie = (req, res, value, maxAge) => res.set('Set-Cookie',
-    `${cookieName(req)}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${isHttps(req) ? '; Secure' : ''}`);
+  // The id of a browser with a valid mark, or null
+  const deviceOf = req => {
+    const m = /^([\w-]{22})\.([\w-]{43})$/.exec(cookieOf(req, DEVICE) ?? '');
+    return m && same(m[2], signDevice(m[1])) ? m[1] : null;
+  };
+  const setCookie = (req, res, which, value, maxAge) => res.append('Set-Cookie',
+    `${cookieName(req, which)}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${isHttps(req) ? '; Secure' : ''}`);
 
   const page = (res, status, message = '') => res.status(status).type('html')
     .send(loginPage.replace('{{message}}', message ? `<p class="problem" role="alert">${message}</p>` : ''));
@@ -116,29 +126,32 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
   });
 
   router.post('/login', express.urlencoded({ extended: false, limit: '2kb', parameterLimit: 5 }), (req, res) => {
-    const client = clientOf(req), minutes = brake.blocked(client);
+    const device = deviceOf(req), known = !!device;
+    const client = known ? `device ${device}` : clientOf(req), minutes = brake.blocked(client, known);
     if (minutes) {
       res.set('Retry-After', String(minutes * 60));
       return page(res, 429, `Zu viele Fehlversuche. Versuche es in ${minutes} Min. noch einmal.`);
     }
     const given = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!same(given, password)) {
-      brake.failed(client);
+      brake.failed(client, known);
       console.warn('External access: wrong password');
       return page(res, 401, 'Das Passwort stimmt nicht.');
     }
     brake.succeeded(client);
-    setCookie(req, res, issue(), DAYS * 24 * 60 * 60);
+    const id = device ?? randomBytes(16).toString('base64url');
+    setCookie(req, res, COOKIE, issue(), DAYS * 24 * 60 * 60);
+    setCookie(req, res, DEVICE, `${id}.${signDevice(id)}`, DEVICE_DAYS * 24 * 60 * 60);
     res.redirect(303, '/');
   });
 
   router.use((req, res, next) => {
-    const session = verify(cookieOf(req));
+    const session = verify(cookieOf(req, COOKIE));
     if (session) {
       if (req.method === 'POST' && req.path === '/logout') {
         for (const [id, until] of loggedOut) if (until < now()) loggedOut.delete(id);
         loggedOut.set(session.id, session.until);
-        setCookie(req, res, '', 0);
+        setCookie(req, res, COOKIE, '', 0);
         return res.status(204).end();
       }
       return next();

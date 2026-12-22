@@ -58,7 +58,7 @@ test('one suggestion per address', async () => {
 });
 
 test('daily limits count only real requests', async () => {
-  const src = make({ perDay: { transit: 2, flights: 1 } });
+  const src = make({ perDay: { transit: 2, serpapi: 1 } });
   await src.transit(ride(1));
   await src.transit(ride(1));
   await src.transit(ride(2));

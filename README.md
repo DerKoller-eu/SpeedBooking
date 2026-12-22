@@ -1,20 +1,22 @@
 # SpeedBooking
 
-**Die schnellste Route von Tür zu Tür, als App für Home Assistant.**
+**Die schnellste und die günstigste Route von Tür zu Tür, als App für Home Assistant.**
 
-Du gibst zwei Adressen und deinen Termin ein. SpeedBooking sucht selbst, was infrage kommt: Auto, Bahn und Bus, passende Flughäfen auf beiden Seiten und die letzte Meile mit Taxi, Mietwagen oder Öffis. Sortiert wird nach der Zeit, die du hin und zurück wirklich unterwegs bist.
+Du gibst zwei Adressen und deinen Termin ein. SpeedBooking sucht selbst, was infrage kommt: Auto, Bahn und Bus, passende Flughäfen auf beiden Seiten und die letzte Meile mit Taxi, Mietwagen oder Öffis. Sortiert wird nach der Zeit, die du hin und zurück wirklich unterwegs bist, oder nach den gesamten Kosten.
 
-*SpeedBooking is a self-hosted, open source door-to-door travel planner that runs as a Home Assistant app. Enter two addresses and an appointment; it compares car, train, bus and flights including the first and last mile, and ranks them by total travel time. User interface in German.*
+*SpeedBooking is a self-hosted, open source door-to-door travel planner that runs as a Home Assistant app. Enter two addresses and an appointment; it compares car, train, bus and flights including the first and last mile, and ranks them by total travel time or total cost, including hotel and allowances. User interface in German.*
 
 ## Was die App macht
 
 - **Nur vier Angaben:** Start, Ziel, Beginn und Ende des Termins.
 - **Von Tür zu Tür:** mit Weg zum Flughafen, Parken, Check-in, Umsteigen und letzter Meile.
 - **Übernachtung erkannt:** Geht es sich am selben Tag nicht aus, plant sie die Anreise am Vortag oder die Rückreise am nächsten Tag und sagt das dazu.
-- **Ehrlich bei Schätzungen:** Zeiten aus Fahr- und Flugplänen stehen ohne Zusatz, alles andere mit „ca.“.
+- **Kosten bis zum Schluss gerechnet:** Flüge, Kilometergeld, Taxi, Mietwagen, Hotel, Diäten und der Wert deiner Reisezeit, für bis zu vier Reisende.
+- **Hotel nach deinen Grenzen:** mit Höchstpreis und Mindestzahl an Sternen. Gibt es keines, sagt die App das.
+- **Ehrlich bei Schätzungen:** Zeiten aus Fahr- und Flugplänen stehen ohne Zusatz, alles andere mit „ca.“. Bahnpreise sind immer geschätzt, dafür gibt es keine freie Quelle.
 - **Läuft bei dir zu Hause:** kein Konto, keine Werbung, keine Statistik.
 
-Stand: erste Version. Preise und Buchung sind noch nicht enthalten.
+Buchen kann die App nicht.
 
 ## Installieren
 
@@ -27,7 +29,7 @@ Stand: erste Version. Preise und Buchung sind noch nicht enthalten.
 
 Voraussetzung ist Home Assistant OS (oder Supervised) auf `aarch64` oder `amd64`.
 
-Ein Schlüssel ist nicht nötig. Nur für **echte Flugzeiten** brauchst du ein kostenloses Konto bei [SerpApi](https://serpapi.com/) und trägst den Schlüssel in der App-Konfiguration ein. Mehr dazu in der [Anleitung](speedbooking/DOCS.md).
+Ein Schlüssel ist nicht nötig. Nur für **echte Flugzeiten, Flugpreise und Hotels** brauchst du ein kostenloses Konto bei [SerpApi](https://serpapi.com/) und trägst den Schlüssel in der App-Konfiguration ein. Mehr dazu in der [Anleitung](speedbooking/DOCS.md).
 
 ## Woher die Daten kommen
 
@@ -36,14 +38,14 @@ Ein Schlüssel ist nicht nötig. Nur für **echte Flugzeiten** brauchst du ein k
 | [Transitous](https://transitous.org/) | Adressen, Bahn, Bus, Öffis | [Quellen](https://transitous.org/sources/), [Regeln](https://transitous.org/api/): nur nicht kommerziell und Open Source |
 | [OSRM bei FOSSGIS](https://routing.openstreetmap.de/about.html) | Fahrzeiten mit dem Auto | höchstens eine Abfrage pro Sekunde, keine starke Nutzung |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Kartendaten hinter beiden | © OpenStreetMap-Mitwirkende, ODbL |
-| [SerpApi](https://serpapi.com/) (freiwillig) | Flugzeiten aus Google Flights | eigenes Konto, [Bedingungen](https://serpapi.com/legal) |
+| [SerpApi](https://serpapi.com/) (freiwillig) | Flüge und Hotels aus Google Flights und Google Hotels | eigenes Konto, [Bedingungen](https://serpapi.com/legal) |
 | [OurAirports](https://ourairports.com/data/) | Liste der Flughäfen (Europa) | gemeinfrei, liegt der App bei |
 
 Die App hält die Grenzen dieser Dienste ein, merkt sich Antworten und nennt die Quellen auf jeder Seite. Danke an alle, die sie betreiben.
 
 ## Datenschutz und Sicherheit
 
-- Adressen gehen schon beim Tippen an Transitous, bei der Suche auch die Reisezeit. OSRM bekommt die Koordinaten. SerpApi erhält nur mit eingetragenem Schlüssel Flughäfen und Datum und fragt damit Google Flights ab. Alle sehen deine öffentliche IP-Adresse. Was sie speichern, steht in der [Anleitung](speedbooking/DOCS.md#datenschutz).
+- Adressen gehen schon beim Tippen an Transitous, bei der Suche auch die Reisezeit. OSRM bekommt die Koordinaten. SerpApi erhält nur mit eingetragenem Schlüssel Flughäfen, Zielort und Datum und fragt damit Google Flights und Google Hotels ab, deine Adressen nicht. Alle sehen deine öffentliche IP-Adresse. Was sie speichern, steht in der [Anleitung](speedbooking/DOCS.md#datenschutz).
 - Erreichbar ist die App über die Anmeldung von Home Assistant. Auf Wunsch gibt es einen zweiten Zugang [mit Passwort](speedbooking/DOCS.md#zugriff-von-außen), er ist ab Werk aus. Die App hat keinen Zugriff auf deine Geräte, Dateien oder die Home-Assistant-API.
 - Zuletzt gesuchte Orte liegen nur in deinem Browser.
 

@@ -78,11 +78,11 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
     ...urls
   };
   const agent = `SpeedBooking/${version} (+${REPO})`;
-  const transitQueue = queue(3), roadQueue = queue(1, base.osrm.startsWith('https') ? 1000 : 0), flightQueue = queue(2);
-  const geoCache = cache(24 * HOUR), roadCache = cache(24 * HOUR), transitCache = cache(HOUR / 4), flightCache = cache(6 * HOUR);
+  const transitQueue = queue(3), roadQueue = queue(1, base.osrm.startsWith('https') ? 1000 : 0), serpQueue = queue(2);
+  const geoCache = cache(24 * HOUR), roadCache = cache(24 * HOUR), transitCache = cache(HOUR / 4), flightCache = cache(6 * HOUR), hotelCache = cache(6 * HOUR);
 
   // Transitous wants to be asked first from 720 connections a day; SerpApi gives 250 searches a month for free
-  const countTransit = quota('Transitous', perDay.transit ?? 500), countFlight = quota('SerpApi', perDay.flights ?? 40);
+  const countTransit = quota('Transitous', perDay.transit ?? 500), countSerp = quota('SerpApi', perDay.serpapi ?? 40);
 
   async function get(source, url, timeout) {
     let res, body;
@@ -166,22 +166,36 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
     }));
   }
 
+  // One search at SerpApi. Flights and hotels share the daily limit. No results = null.
+  const serp = params => serpQueue(async () => {
+    countSerp();
+    const r = await get('SerpApi', query(base.serpapi, '/search.json', { currency: 'EUR', hl: 'de', gl: 'at', ...params, api_key: serpapiKey }), 40000);
+    const error = r.body?.error;
+    if (typeof error === 'string' && /hasn't returned any results|no results/i.test(error)) return null;
+    if (r.status === 401) throw new SourceError('SerpApi', 'lehnt den Schlüssel ab', 401);
+    if (r.status === 429) throw new SourceError('SerpApi', 'hat für diesen Monat keine freien Suchen mehr', 429);
+    if (!r.ok || error) throw new SourceError('SerpApi', `meldet Fehler ${r.status}`, r.status);
+    return r.body;
+  });
+
   // One-way flights on one day between any of the given airports. date is local to the departure airport.
   function flights(fromCodes, toCodes, date) {
     const from = [...fromCodes].sort().join(','), to = [...toCodes].sort().join(',');
-    return flightCache(`${from}|${to}|${date}`, () => flightQueue(async () => {
-      countFlight();
-      const r = await get('SerpApi', query(base.serpapi, '/search.json', {
-        engine: 'google_flights', type: 2, departure_id: from, arrival_id: to, outbound_date: date,
-        stops: 2, sort_by: 5, currency: 'EUR', hl: 'de', gl: 'at', api_key: serpapiKey
-      }), 40000);
-      const error = r.body?.error;
-      if (typeof error === 'string' && /hasn't returned any results|no results/i.test(error)) return [];
-      if (r.status === 401) throw new SourceError('SerpApi', 'lehnt den Schlüssel ab', 401);
-      if (r.status === 429) throw new SourceError('SerpApi', 'hat für diesen Monat keine freien Suchen mehr', 429);
-      if (!r.ok || error) throw new SourceError('SerpApi', `meldet Fehler ${r.status}`, r.status);
-      return read('SerpApi', () => [...(r.body?.best_flights ?? []), ...(r.body?.other_flights ?? [])].map(readFlight).filter(Boolean));
-    }));
+    return flightCache(`${from}|${to}|${date}`, async () => {
+      const body = await serp({ engine: 'google_flights', type: 2, departure_id: from, arrival_id: to, outbound_date: date, stops: 2, sort_by: 5 });
+      return read('SerpApi', () => [...(body?.best_flights ?? []), ...(body?.other_flights ?? [])].map(readFlight).filter(Boolean));
+    });
+  }
+
+  // Hotels in a town for one person, cheapest first. Only the town goes out, never the address.
+  // The price limit is checked in costs.js, so the app can say what the cheapest one would cost.
+  function hotels({ town, country, checkin, checkout, stars }) {
+    const classes = stars > 1 ? [2, 3, 4, 5].filter(n => n >= stars).join(',') : undefined;
+    return hotelCache(`${town}|${country}|${checkin}|${checkout}|${classes}`, async () => {
+      const body = await serp({ engine: 'google_hotels', q: `Hotels in ${[town, country].filter(Boolean).join(', ')}`,
+        check_in_date: checkin, check_out_date: checkout, adults: 1, sort_by: 3, hotel_class: classes });
+      return read('SerpApi', () => (body?.properties ?? []).map(readHotel).filter(Boolean));
+    });
   }
 
   // One small live request per service with fixed public places, past the cache.
@@ -214,13 +228,13 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
         b => (b.durations[0][1] > 0 && b.distances[0][1] > 0) && `Wien – Linz ${Math.round(b.durations[0][1] / 60)} Min.`)),
       // The account page does not count as a search
       serpapiKey
-        ? ask('Flüge', 'SerpApi', query(base.serpapi, '/account.json', { api_key: serpapiKey }), 15000,
+        ? ask('Flüge und Hotels', 'SerpApi', query(base.serpapi, '/account.json', { api_key: serpapiKey }), 15000,
           b => Number.isFinite(b.total_searches_left) && `Schlüssel gültig, noch ${b.total_searches_left} Suchen`)
-        : { name: 'Flüge', ok: null, message: 'Kein SerpApi-Schlüssel eingetragen', ms: 0 }
+        : { name: 'Flüge und Hotels', ok: null, message: 'Kein SerpApi-Schlüssel eingetragen', ms: 0 }
     ]);
   }
 
-  return { geocode, roads, transit, flights: serpapiKey ? flights : null, check };
+  return { geocode, roads, transit, flights: serpapiKey ? flights : null, hotels: serpapiKey ? hotels : null, check };
 }
 
 const finite = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
@@ -234,14 +248,15 @@ export function readPlace(m) {
   const name = m.type === 'ADDRESS' && m.houseNumber && !m.name.includes(m.houseNumber) ? `${m.name} ${m.houseNumber}` : m.name;
   const detail = [street && street !== name && street !== m.name ? street : '', [m.zip, town === name ? '' : town].filter(Boolean).join(' '), country]
     .filter(Boolean).join(', ');
-  return { name, detail, type: m.type, lat: m.lat, lon: m.lon, tz: isZone(m.tz) ? m.tz : zoneOf(country, m.lon) };
+  return { name, detail, town, country, type: m.type, lat: m.lat, lon: m.lon, tz: isZone(m.tz) ? m.tz : zoneOf(country, m.lon) };
 }
 
 export function readItinerary(it) {
   const legs = (it?.legs ?? []).map(l => ({
     mode: l.mode, start: Date.parse(l.startTime), end: Date.parse(l.endTime),
     from: l.from?.name ?? '', to: l.to?.name ?? '',
-    line: l.displayName || l.routeShortName || l.tripShortName || '', cancelled: !!l.cancelled
+    line: l.displayName || l.routeShortName || l.tripShortName || '', cancelled: !!l.cancelled,
+    km: l.distance > 0 ? l.distance / 1000 : null
   }));
   const start = Date.parse(it?.startTime), end = Date.parse(it?.endTime);
   if (!legs.length || !(end > start) || legs.some(l => l.cancelled || !(l.end >= l.start))) return null;
@@ -256,7 +271,14 @@ export function readFlight(f) {
   return {
     from: first.departure_airport.id, to: last.arrival_airport?.id,
     date: dep.slice(0, 10), time: dep.slice(11), min: f.total_duration,
+    price: f.price > 0 ? f.price : null,
     stops: parts.length - 1, via: (f.layovers ?? []).map(l => l.id).filter(Boolean),
     name: parts.map(p => p.flight_number).filter(Boolean).join(', ')
   };
+}
+
+export function readHotel(h) {
+  const price = h?.rate_per_night?.extracted_lowest, { latitude: lat, longitude: lon } = h?.gps_coordinates ?? {};
+  if (!(price > 0) || !finite(lat, lon) || typeof h.name !== 'string' || (h.type && h.type !== 'hotel')) return null;
+  return { name: h.name.slice(0, 120), price, lat, lon, stars: Number(h.extracted_hotel_class) || 0, rating: Number(h.overall_rating) || null };
 }

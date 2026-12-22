@@ -45,9 +45,15 @@ export function fakeFlights(from, to, date, times = ['06:40', '11:10', '19:30'])
   }] }));
 }
 
+// Hotels a few kilometres apart, cheapest first like the real answer
+export const fakeHotels = (near = HAMBURG, list = [[89, 2], [118, 3], [164, 4]]) => list.map(([price, stars], i) => ({
+  type: 'hotel', name: `Hotel ${i + 1}`, gps_coordinates: { latitude: near.lat + 0.01 * i, longitude: near.lon },
+  rate_per_night: { extracted_lowest: price }, extracted_hotel_class: stars, overall_rating: 4.2
+}));
+
 // Stand-in for Transitous, OSRM and SerpApi. Set `fail` to 'transitous', 'osrm' or 'serpapi' to break one.
 export async function startServices() {
-  const requests = [], state = { fail: null, places: null, raw: null };
+  const requests = [], state = { fail: null, places: null, raw: null, hotels: null };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x'), q = Object.fromEntries(url.searchParams);
     requests.push({ path: url.pathname, query: q, headers: req.headers });
@@ -74,6 +80,7 @@ export async function startServices() {
     if (url.pathname === '/account.json') return state.fail === 'serpapi' ? send(401, { error: `Invalid API key ${q.api_key}` }) : send(200, { total_searches_left: 240 });
     if (url.pathname === '/search.json') {
       if (state.fail === 'serpapi') return send(401, { error: 'Invalid API key.' });
+      if (q.engine === 'google_hotels') return send(200, { properties: state.hotels ?? fakeHotels() });
       return send(200, { best_flights: fakeFlights(q.departure_id.split(',').find(c => ['GRZ', 'HAM'].includes(c)), q.arrival_id.split(',').find(c => ['GRZ', 'HAM'].includes(c)), q.outbound_date) });
     }
     send(404, {});

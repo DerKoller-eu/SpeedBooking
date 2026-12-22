@@ -4,6 +4,7 @@ import { DAY, isZone, utc } from './time.js';
 export class InputError extends Error {}
 
 const whole = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
+const amount = (v, hi) => (Number.isFinite(v) && v >= 0 && v <= hi ? v : undefined);
 const clock = v => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
 
 export function readConfig(o) {
@@ -11,7 +12,14 @@ export function readConfig(o) {
     buffer: whole(o.appointment_buffer, 0, 240),
     checkin: whole(o.airport_checkin, 0, 300),
     earliest: clock(o.earliest_departure),
-    latest: clock(o.latest_return)
+    latest: clock(o.latest_return),
+    hotelMax: whole(o.hotel_max_price, 0, 2000),
+    hotelStars: whole(o.hotel_min_stars, 0, 5),
+    hourly: amount(o.hourly_rate, 500),
+    kmRate: amount(o.mileage_rate, 5),
+    kmPassenger: amount(o.mileage_passenger, 5),
+    railKm: amount(o.rail_price_per_km, 5),
+    allowance: amount(o.daily_allowance, 500)
   };
   return {
     serpapiKey: typeof o.serpapi_key === 'string' ? o.serpapi_key.trim() : '',
@@ -20,12 +28,22 @@ export function readConfig(o) {
   };
 }
 
+// Town and country, for hotels and daily allowances. Places saved by versions before 202612231000 only have
+// them in the description: "Street 1, 8010 Graz, AT"
+function region(p) {
+  const parts = typeof p.detail === 'string' ? p.detail.slice(0, 300).split(', ') : [];
+  const last = /^[A-Z]{2}$/.test(parts.at(-1)) ? parts.pop() : '';
+  const country = /^[A-Z]{2}$/.test(p.country) ? p.country : last;
+  const town = typeof p.town === 'string' && p.town ? p.town : (parts.at(-1) ?? '').replace(/^[\dA-Z -]*\d\S* ?/, '');
+  return { town: (town || (p.type === 'PLACE' ? p.name : '')).slice(0, 80), country };
+}
+
 function place(p, which) {
   const ok = p && typeof p.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon)
     && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180;
   if (!ok) throw new InputError(`Bitte wähle ${which} aus der Liste aus.`);
   if (!isZone(p.tz)) throw new InputError(`Für ${which} ist keine Zeitzone bekannt. Wähle einen anderen Ort in der Nähe.`);
-  return { name: p.name.slice(0, 120), lat: p.lat, lon: p.lon, tz: p.tz };
+  return { name: p.name.slice(0, 120), lat: p.lat, lon: p.lon, tz: p.tz, ...region(p) };
 }
 
 export function readTrip(body, now = Date.now()) {

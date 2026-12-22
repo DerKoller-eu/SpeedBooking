@@ -1,7 +1,7 @@
 configuration:
   serpapi_key:
     name: SerpApi key (optional)
-    description: Needed for real flight times. Free account at serpapi.com. Without a key the app only shows estimated flight routes.
+    description: Needed for real flight times, fares and hotel prices. Free account at serpapi.com. Without a key the app only shows estimated flight routes.
   external_password:
     name: Password for external access (optional)
     description: At least 12 characters. Opens port 28650 with a login, for example for a Cloudflare tunnel. Empty = no access outside Home Assistant. The sidebar never needs a password.
@@ -17,5 +17,26 @@ configuration:
   latest_return:
     name: Latest return (HH:MM)
     description: If you got home later, the app plans the return for the next day.
+  hotel_max_price:
+    name: Hotel, highest price per night (euros)
+    description: For a room with one person. If nothing is cheaper, the app says so. 0 = no limit.
+  hotel_min_stars:
+    name: Hotel, minimum stars
+    description: 0 = any, including places without stars.
+  hourly_rate:
+    name: Value of travel time (euros per hour)
+    description: Counts towards the costs per person. 0 = compare expenses only.
+  mileage_rate:
+    name: Mileage allowance (euros per km)
+    description: For your own car, covers tolls and parking.
+  mileage_passenger:
+    name: Extra per passenger (euros per km)
+    description: Added to the mileage allowance from the second traveller on.
+  rail_price_per_km:
+    name: Train, estimated price (euros per km)
+    description: There is no open source for real fares. Enter less with a rail pass, 0 = free.
+  daily_allowance:
+    name: Daily allowance at home (euros per 24 hours)
+    description: European countries abroad use the Austrian foreign rates. 0 = no allowances.
 network:
   28650/tcp: Access with a password. Only set it to reach the port directly in your home network. Not needed for cloudflared running as a Home Assistant app.

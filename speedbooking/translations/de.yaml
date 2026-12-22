@@ -1,7 +1,7 @@
 configuration:
   serpapi_key:
     name: SerpApi-Schlüssel (optional)
-    description: Nötig für echte Flugzeiten. Kostenloses Konto auf serpapi.com. Ohne Schlüssel zeigt die App mögliche Flugstrecken nur als Schätzung.
+    description: Nötig für echte Flugzeiten, Flugpreise und Hotelpreise. Kostenloses Konto auf serpapi.com. Ohne Schlüssel zeigt die App mögliche Flugstrecken nur als Schätzung.
   external_password:
     name: Passwort für Zugriff von außen (optional)
     description: Mindestens 12 Zeichen. Öffnet Port 28650 mit Anmeldung, etwa für einen Cloudflare-Tunnel. Leer = kein Zugriff außerhalb von Home Assistant. In der Seitenleiste brauchst du nie ein Passwort.
@@ -17,5 +17,26 @@ configuration:
   latest_return:
     name: Späteste Heimkehr (HH:MM)
     description: Kämst du später an, plant die App die Rückreise am nächsten Tag.
+  hotel_max_price:
+    name: Hotel, Höchstpreis je Nacht (Euro)
+    description: Für ein Zimmer mit einer Person. Findet sich nichts darunter, sagt die App das. 0 = kein Höchstpreis.
+  hotel_min_stars:
+    name: Hotel, mindestens so viele Sterne
+    description: 0 = egal, dann zählen auch Häuser ohne Sterne.
+  hourly_rate:
+    name: Wert der Reisezeit (Euro je Stunde)
+    description: Zählt je Person zu den Kosten. 0 = nur Ausgaben vergleichen.
+  mileage_rate:
+    name: Kilometergeld (Euro je km)
+    description: Für das eigene Auto, deckt Maut und Parken ab.
+  mileage_passenger:
+    name: Zuschlag je Mitfahrer (Euro je km)
+    description: Kommt ab dem zweiten Reisenden zum Kilometergeld dazu.
+  rail_price_per_km:
+    name: Bahn, geschätzter Preis (Euro je km)
+    description: Echte Bahnpreise gibt es nicht frei abrufbar. Mit Klimaticket, Vorteilscard oder BahnCard hier weniger eintragen, 0 = kostenlos.
+  daily_allowance:
+    name: Taggeld im Inland (Euro je 24 Stunden)
+    description: Fürs europäische Ausland gelten die österreichischen Auslandssätze. 0 = ohne Diäten rechnen.
 network:
   28650/tcp: Zugang mit Passwort. Nur eintragen, wenn der Port auch direkt im Heimnetz erreichbar sein soll. Für cloudflared als Home-Assistant-App nicht nötig.

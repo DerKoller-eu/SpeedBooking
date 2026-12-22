@@ -1,6 +1,7 @@
 // Finds and ranks door-to-door trips. Knows nothing about HTTP or the user interface;
 // the data sources come in as `src` (see sources.js), so tests can replace them.
 import { MIN, DAY, addDays, local, utc, zoneOf } from './time.js';
+import { COSTS, chooseHotel, costsOf } from './costs.js';
 
 export const DEFAULTS = {
   buffer: 30,          // minutes between arrival and appointment
@@ -17,6 +18,7 @@ export const DEFAULTS = {
   morning: '08:00'     // departure when staying another night
 };
 
+const DETOUR = 1.3; // tracks compared to the straight line
 const RADIUS = 300, PER_SIDE = 6, MIN_FLIGHT_KM = 250;
 
 export function crow(a, b) {
@@ -51,7 +53,7 @@ function timed(steps, start) {
 }
 
 export async function planTrip({ from, to, start, end }, src, airports, config = {}, now = Date.now()) {
-  const C = { ...DEFAULTS, ...config };
+  const C = { ...DEFAULTS, ...COSTS, ...config };
   const S = utc(start.slice(0, 10), start.slice(11, 16), to.tz);
   const E = utc(end.slice(0, 10), end.slice(11, 16), to.tz);
   const D = S - C.buffer * MIN; // latest arrival at the destination
@@ -89,7 +91,7 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     const r = road(a, b);
     if (!r) return null;
     const breaks = Math.floor(Math.max(0, r.min - 1) / C.pauseEvery) * C.pause;
-    return [step('car', r.min + breaks, `Auto, ${r.km} km`, { note: breaks ? `inklusive ${breaks} Min. Pausen` : '' })];
+    return [step('car', r.min + breaks, `Auto, ${r.km} km`, { km: r.km, note: breaks ? `inklusive ${breaks} Min. Pausen` : '' })];
   };
   const carOut = drive(from, to), carBack = drive(to, from);
   if (carOut && carBack) {
@@ -139,7 +141,7 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
       .reduce((a, l) => (!a || l.end - l.start > a.end - a.start ? l : a), null);
     if (!main) return null;
     const type = ['BUS', 'COACH'].includes(main.mode) ? 'bus' : 'train';
-    return finish(type, type === 'bus' ? 'Bus' : 'Bahn', O, B);
+    return finish(type, type === 'bus' ? 'Bus' : 'Bahn', O, B, { rides: [{ label: type === 'bus' ? 'Bus' : 'Bahn', km: distance * DETOUR, times: 2 }] });
   }
 
   const walkJob = publicTransport(false).catch(err => { failed(err, 'Bahn und Öffis fehlen'); return null; });
@@ -160,11 +162,11 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
   // --- Flights ---------------------------------------------------------
   const toAirport = p => {
     const r = road(from, p);
-    return r && [step('car', r.min, `Auto zum Flughafen ${p.code}, ${r.km} km`), step('wait', C.parking, 'Parken und Weg zum Terminal')];
+    return r && [step('car', r.min, `Auto zum Flughafen ${p.code}, ${r.km} km`, { km: r.km }), step('wait', C.parking, 'Parken und Weg zum Terminal')];
   };
   const homeFrom = p => {
     const r = road(p, from);
-    return r && [step('wait', C.parking, 'Weg zum Parkplatz'), step('car', r.min, `Auto nach Hause, ${r.km} km`)];
+    return r && [step('wait', C.parking, 'Weg zum Parkplatz'), step('car', r.min, `Auto nach Hause, ${r.km} km`, { km: r.km })];
   };
   // Taxi nearby, rental car farther out; way 'out' = airport to destination
   const lastMile = (p, way) => {
@@ -172,7 +174,7 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     if (!r) return null;
     const rental = r.km > C.taxiMaxKm;
     const goal = way === 'out' ? 'zum Ziel' : `zum Flughafen ${p.code}`;
-    const ride = step(rental ? 'rental' : 'taxi', r.min, `${rental ? 'Mietwagen' : 'Taxi'} ${goal}, ${r.km} km`);
+    const ride = step(rental ? 'rental' : 'taxi', r.min, `${rental ? 'Mietwagen' : 'Taxi'} ${goal}, ${r.km} km`, { km: r.km });
     const extra = step('wait', rental ? C.rental : C.taxiWait, rental ? (way === 'out' ? 'Mietwagen abholen' : 'Mietwagen zurückgeben') : 'Auf das Taxi warten');
     return way === 'out' || !rental ? [extra, ride] : [ride, extra];
   };
@@ -211,42 +213,50 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     const today = local(now, from.tz).date;
     const search = (x, y, date) => (date < today ? [] : src.flights(x, y, date));
 
-    // All fitting flights of one day, best per airport pair. value: minutes that count for the ranking
+    // All fitting flights of one day: per airport pair the fastest and the one with the best price for the time.
+    // value: minutes that count for the ranking
     const pick = (flights, way, fits, value) => {
-      const best = new Map();
+      const best = new Map(), cheap = new Map();
+      const worth = c => c.f.price + value(c) / MIN / 60 * C.hourly;
       for (const f of flights) {
         const key = way === 'out' ? `${f.from}-${f.to}` : `${f.to}-${f.from}`, p = byCode.get(key);
         if (!p) continue;
         const dep = utc(f.date, f.time, (way === 'out' ? p.a : p.b).tz), arr = dep + f.min * MIN;
         const before = way === 'out' ? p.access : p.first, after = way === 'out' ? p.last : p.home;
         const c = { f, p, dep, arr, start: dep - (C.checkin + sum(before)) * MIN, end: arr + (C.exit + sum(after)) * MIN };
-        if (fits(c) && (!best.has(key) || value(c) < value(best.get(key)))) best.set(key, c);
+        if (!fits(c)) continue;
+        if (!best.has(key) || value(c) < value(best.get(key))) best.set(key, c);
+        if (f.price && (!cheap.has(key) || worth(c) < worth(cheap.get(key)))) cheap.set(key, c);
       }
-      return best;
+      return { best, cheap, size: best.size };
     };
     const length = c => c.end - c.start;
     const day = local(D, to.tz).date, lastDay = local(E, to.tz).date;
     const [outs, backs] = await Promise.all([
       (async () => {
         const same = pick(await search(A, B, day), 'out', c => c.end <= D && !tooEarly(c.start), c => D - c.start);
-        if (same.size) return { best: same, night: false };
-        return { best: pick(await search(A, B, addDays(day, -1)), 'out', c => c.end <= dayBefore + 2 * 60 * MIN, length), night: true };
+        if (same.size) return { ...same, night: false };
+        return { ...pick(await search(A, B, addDays(day, -1)), 'out', c => c.end <= dayBefore + 2 * 60 * MIN, length), night: true };
       })(),
       (async () => {
         const same = pick(await search(B, A, lastDay), 'back', c => c.start >= E && !tooLate(c.end), c => c.end - E);
-        if (same.size) return { best: same, night: false };
+        if (same.size) return { ...same, night: false };
         const earliest = nextDay('05:00');
-        return { best: pick(await search(B, A, addDays(lastDay, 1)), 'back', c => c.start >= earliest, length), night: true };
+        return { ...pick(await search(B, A, addDays(lastDay, 1)), 'back', c => c.start >= earliest, length), night: true };
       })()
     ]);
 
-    const combos = [...outs.best.keys()].filter(k => backs.best.has(k))
-      .map(k => ({ k, o: outs.best.get(k), b: backs.best.get(k) }))
-      .sort((x, y) => length(x.o) + length(x.b) - length(y.o) - length(y.b)).slice(0, 3);
-    return Promise.all(combos.map(({ o, b }) => flightOption(o, b, outs.night, backs.night)));
+    const combine = kind => [...outs[kind].keys()].filter(k => backs[kind].has(k)).map(k => ({ k, o: outs[kind].get(k), b: backs[kind].get(k) }));
+    const both = (x, f) => f(x.o) + f(x.b), price = x => (x.o.f.price && x.b.f.price ? both(x, c => c.f.price) : Infinity);
+    const combos = combine('best').sort((x, y) => both(x, length) - both(y, length)).slice(0, 3);
+    // Slower but clearly cheaper flights are options of their own
+    const cheaper = combine('cheap').sort((x, y) => price(x) - price(y) + (both(x, length) - both(y, length)) / MIN / 60 * C.hourly)
+      .filter(x => price(x) + 20 <= Math.min(...combos.map(price))).slice(0, 2)
+      .map(x => ({ ...x, suffix: combos.some(y => y.k === x.k) ? ', günstiger' : '' }));
+    return Promise.all([...combos, ...cheaper].map(({ o, b, suffix }) => flightOption(o, b, outs.night, backs.night, suffix)));
   }
 
-  async function flightOption(o, b, nightOut, nightBack) {
+  async function flightOption(o, b, nightOut, nightBack, suffix = '') {
     const { p } = o;
     // Trains and buses between airport and destination for exactly these flights
     const exitAt = o.arr + C.exit * MIN, gateAt = b.dep - C.checkin * MIN;
@@ -267,7 +277,7 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     if (p.last.some(s => s.kind === 'rental')) usePubOut = usePubBack = minOut + minBack < roadOut + roadBack;
 
     const flight = (c, x, y) => ({
-      kind: 'plane', min: c.f.min, start: c.dep, end: c.arr, estimated: false,
+      kind: 'plane', min: c.f.min, start: c.dep, end: c.arr, estimated: false, price: c.f.price,
       text: `Flug ${x.code} – ${y.code}`, note: [`${x.name} – ${y.name}`, c.f.name, c.f.stops ? `Umstieg ${c.f.via.join(', ')}` : 'ohne Umstieg'].filter(Boolean).join(', ')
     });
     const lead = timed([...p.access, step('wait', C.checkin, 'Check-in und Kontrolle')], o.start);
@@ -286,21 +296,23 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     other(usePubOut, minOut, roadOut, `${p.b.code} zum Ziel`);
     other(usePubBack, minBack, roadBack, `Ziel nach ${p.b.code}`);
 
-    return finish('plane', `Flug ${p.a.code} – ${p.b.code}`,
+    const rides = usePubOut + usePubBack ? [{ label: `Öffis am Zielort, ${usePubOut + usePubBack}×`, km: crow(p.b, to) * DETOUR, times: usePubOut + usePubBack }] : [];
+    return finish('plane', `Flug ${p.a.code} – ${p.b.code}${suffix}`,
       { steps: outSteps, wait: nightOut ? 0 : Math.max(0, Math.round((D - outSteps[outSteps.length - 1].end) / MIN)), night: nightOut },
-      { steps: backSteps, wait: nightBack ? 0 : Math.max(0, Math.round((backSteps[0].start - E) / MIN)), night: nightBack }, alternatives);
+      { steps: backSteps, wait: nightBack ? 0 : Math.max(0, Math.round((backSteps[0].start - E) / MIN)), night: nightBack }, { alternatives, rides });
   }
 
   // --- Result ----------------------------------------------------------
-  function finish(type, title, out, back, alternatives = []) {
+  function finish(type, title, out, back, { alternatives = [], rides = [] } = {}) {
     const direction = x => {
       const dep = x.steps[0].start, arr = x.steps[x.steps.length - 1].end;
       return { dep, arr, min: Math.round((arr - dep) / MIN), wait: x.wait, night: x.night, steps: x.steps };
     };
     const o = direction(out), b = direction(back);
+    const stay = { checkin: local(o.arr, to.tz).date, checkout: local(b.dep, to.tz).date };
     return {
       id: title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), type, title, out: o, back: b,
-      total: o.min + o.wait + b.min + b.wait, nights: (o.night ? 1 : 0) + (b.night ? 1 : 0), alternatives
+      total: o.min + o.wait + b.min + b.wait, nights: Math.max(0, Math.round((Date.parse(stay.checkout) - Date.parse(stay.checkin)) / DAY)), stay, alternatives, rides
     };
   }
 
@@ -310,7 +322,32 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
     const gone = options.filter(o => o.out.dep < now).map(o => o.title).join(', ');
     noteOnce(`Zu knapp: Für ${gone} hättest du schon losfahren müssen.`);
   }
-  return { options: possible, hints, notes, zones: { from: from.tz, to: to.tz }, arriveBy: D, start: S, end: E };
+
+  // --- Costs -----------------------------------------------------------
+  const hotel = await findHotel(possible.filter(o => o.nights));
+  const far = Math.max(road(from, to)?.km ?? 0, distance) >= 25; // no allowance for places close by
+  for (const o of possible) o.costs = costsOf(o, { from, to, hotel, far }, C);
+
+  // One search is enough: the stay most routes need. Other nights are calculated with the same price.
+  async function findHotel(staying) {
+    if (!staying.length) return null;
+    const key = o => `${o.stay.checkin} ${o.stay.checkout}`, count = k => staying.filter(o => key(o) === k).length;
+    const { stay } = staying.reduce((a, b) => (count(key(b)) > count(key(a)) ? b : a));
+    const base = { ...stay, max: C.hotelMax, stars: C.hotelStars };
+    const guess = { ...base, state: 'guess', price: C.hotelMax || C.hotelGuess };
+    if (!src.hotels) return { ...guess, reason: 'key' };
+    if (!to.town) return { ...guess, reason: 'town' };
+    try {
+      const list = await src.hotels({ town: to.town, country: to.country, ...stay, stars: C.hotelStars });
+      const { stars, ...found } = chooseHotel(list, C, h => crow(to, h));
+      return { ...base, ...found, class: stars };
+    } catch (err) {
+      failed(err, 'Hotelpreise fehlen');
+      return { ...guess, reason: 'failed' };
+    }
+  }
+
+  return { options: possible, hotel, hints, notes, zones: { from: from.tz, to: to.tz }, arriveBy: D, start: S, end: E };
 }
 
 const roadLabel = p => (p.last.some(s => s.kind === 'rental') ? 'Mietwagen' : 'Taxi');
@@ -336,6 +373,7 @@ function transitSteps(it, from, to, homeLeg) {
   legs.forEach((l, i) => {
     const min = Math.round((l.end - l.start) / MIN), last = steps.at(-1);
     const base = { min, start: l.start, end: l.end, estimated: !isRide(l) };
+    const km = Math.max(1, Math.round(l.km ?? min * 0.7));
     if (l.mode === 'WALK' && i > firstRide && i < lastRide && min <= 7) {
       // A short walk between two rides is part of changing trains
       steps.push({ ...base, kind: 'wait', text: `Umsteigen in ${goal(i)}`, estimated: false });
@@ -349,7 +387,7 @@ function transitSteps(it, from, to, homeLeg) {
       if (min >= 1 || !steps.length) steps.push({ ...base, kind: 'walk', text: `Zu Fuß bis ${goal(i)}` });
     } else if (!isRide(l)) {
       const home = homeLeg === 'first' ? i < firstRide : homeLeg === 'last' && i > lastRide;
-      steps.push({ ...base, kind: home ? 'car' : 'taxi', text: `${home ? 'Auto oder Taxi' : 'Taxi'} bis ${goal(i)}` });
+      steps.push({ ...base, km, kind: home ? 'car' : 'taxi', text: `${home ? 'Auto oder Taxi' : 'Taxi'} bis ${goal(i)}` });
     } else {
       steps.push({ ...base, kind: ['BUS', 'COACH'].includes(l.mode) ? 'bus' : 'train',
         text: `${l.from} – ${l.to}`, note: l.line || NAMES[l.mode] || 'Zug' });
