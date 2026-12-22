@@ -29,6 +29,10 @@ Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen. Gleiche Suchen i
 - **Flug:** 10 Minuten zwischen Parkplatz und Terminal, 20 Minuten nach der Landung. Zum Ziel bis 60 km Taxi, darüber Mietwagen, oder Öffis, wenn sie schneller sind.
 - **Gesamtzeit:** Reisezeit beider Richtungen samt Wartezeit vor und nach dem Termin. Bei einer Übernachtung zählt die Nacht nicht mit, sie steht als Hinweis dabei.
 
+## Wenn etwas nicht klappt
+
+„Dienste prüfen“ unten in der App fragt jeden Dienst einmal ab und zeigt, wer antwortet und welcher Fehler kommt. Das Ergebnis enthält weder deinen Schlüssel noch deine Adressen, du kannst also einen Screenshot davon weitergeben. Eine Flugsuche wird dabei nicht verbraucht.
+
 ## Grenzen
 
 - Flughäfen sind derzeit nur für Europa hinterlegt.

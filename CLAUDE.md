@@ -9,7 +9,7 @@ Dieses Repo ist öffentlich. Keine Schlüssel, Tokens, Adressen oder persönlich
    Mit `SCREENSHOTS=<Ordner> npm run test:ui` entstehen Bilder der Oberfläche. Ansehen, wenn sich die Oberfläche ändert.
 3. `version` in `speedbooking/config.yaml` erhöhen (Format `YYYYMMDDHHMM`) und einen Eintrag mit derselben Nummer in
    `speedbooking/CHANGELOG.md` schreiben. Ohne neue Version bietet Home Assistant kein Update an.
-4. Auf `main` landet nur, was die GitHub Action „Tests“ bestanden hat.
+4. Erst dann auf `main` pushen und dort die GitHub Action „Tests“ abwarten. Sie baut zusätzlich das Docker-Image.
 
 ## Aufbau (`speedbooking/`)
 

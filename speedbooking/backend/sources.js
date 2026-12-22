@@ -1,6 +1,6 @@
 // Access to the outside services. Nothing else in the app talks to the internet.
 // Keys never appear in error messages or logs.
-import { zoneOf, isZone } from './time.js';
+import { DAY, zoneOf, isZone } from './time.js';
 
 const REPO = 'https://github.com/DerKoller-eu/SpeedBooking';
 
@@ -63,7 +63,9 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
       res = await fetch(url, { headers: { 'User-Agent': agent, Accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
       body = await res.json().catch(() => null);
     } catch (err) {
-      throw new SourceError(source, err.name === 'TimeoutError' ? 'antwortet nicht rechtzeitig' : 'ist nicht erreichbar');
+      const failure = new SourceError(source, err.name === 'TimeoutError' ? 'antwortet nicht rechtzeitig' : 'ist nicht erreichbar');
+      failure.detail = err.cause?.code; // such as ENOTFOUND, never the address
+      throw failure;
     }
     return { status: res.status, ok: res.ok, body };
   }
@@ -73,11 +75,25 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
     return u;
   };
 
+  const geocodeUrl = text => query(base.transitous, '/api/v1/geocode', { text, language: 'de', numResults: 6 });
+  const roadsUrl = points => query(base.osrm, `/table/v1/driving/${points.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}`,
+    { annotations: 'duration,distance' });
+  function transitUrl({ from, to, time, arriveBy, drive = false, window = 7200 }) {
+    const street = drive ? 'WALK,CAR_DROPOFF' : 'WALK';
+    return query(base.transitous, '/api/v6/plan', {
+      fromPlace: `${from.lat},${from.lon}`, toPlace: `${to.lat},${to.lon}`,
+      time: new Date(time).toISOString(), arriveBy, searchWindow: window,
+      transitModes: TRANSIT, preTransitModes: street, postTransitModes: street,
+      maxPreTransitTime: 1800, maxPostTransitTime: 1800,
+      detailedLegs: false, language: 'de'
+    });
+  }
+
   // Addresses, places and stations; also for partial input
   function geocode(text) {
     const key = text.trim().toLowerCase();
     return geoCache(key, async () => {
-      const r = await get('Transitous', query(base.transitous, '/api/v1/geocode', { text: text.trim(), language: 'de', numResults: 6 }), 8000);
+      const r = await get('Transitous', geocodeUrl(text.trim()), 8000);
       if (!r.ok || !Array.isArray(r.body)) throw new SourceError('Transitous', `meldet Fehler ${r.status}`, r.status);
       return r.body.map(readPlace).filter(Boolean);
     });
@@ -85,9 +101,9 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
 
   // Driving times between all points: [i][j] -> { min, km } or null if there is no road
   function roads(points) {
-    const coords = points.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(';');
-    return roadCache(coords, () => roadQueue(async () => {
-      const r = await get('OSRM', query(base.osrm, `/table/v1/driving/${coords}`, { annotations: 'duration,distance' }), 15000);
+    const url = roadsUrl(points);
+    return roadCache(url.pathname, () => roadQueue(async () => {
+      const r = await get('OSRM', url, 15000);
       if (r.body?.code !== 'Ok') throw new SourceError('OSRM', `meldet Fehler ${r.status}`, r.status);
       return r.body.durations.map((row, i) => row.map((s, j) => s == null ? null
         : { min: Math.round(s / 60), km: Math.round((r.body.distances?.[i]?.[j] ?? 0) / 1000) }));
@@ -95,15 +111,8 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
   }
 
   // Timetable connections. drive = true also allows a car or taxi to and from the station.
-  function transit({ from, to, time, arriveBy, drive = false, window = 7200 }) {
-    const street = drive ? 'WALK,CAR_DROPOFF' : 'WALK';
-    const url = query(base.transitous, '/api/v6/plan', {
-      fromPlace: `${from.lat},${from.lon}`, toPlace: `${to.lat},${to.lon}`,
-      time: new Date(time).toISOString(), arriveBy, searchWindow: window,
-      transitModes: TRANSIT, preTransitModes: street, postTransitModes: street,
-      maxPreTransitTime: 1800, maxPostTransitTime: 1800,
-      detailedLegs: false, language: 'de'
-    });
+  function transit(q) {
+    const url = transitUrl(q);
     return transitCache(url.search, () => transitQueue(async () => {
       const r = await get('Transitous', url, 25000);
       if (!r.ok) throw new SourceError('Transitous', `meldet Fehler ${r.status}`, r.status);
@@ -128,7 +137,42 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
     }));
   }
 
-  return { geocode, roads, transit, flights: serpapiKey ? flights : null };
+  // One small live request per service with fixed public places, past the cache.
+  // The result may be shown and copied: it holds no key and nothing the user has searched for.
+  async function check(now = Date.now()) {
+    const vienna = { lat: 48.1852, lon: 16.3761 }, linz = { lat: 48.2903, lon: 14.2919 };
+    const said = b => (typeof b?.error === 'string' ? b.error : typeof b?.message === 'string' ? b.message : '').slice(0, 160);
+    const ask = async (name, source, url, timeout, read) => {
+      const began = Date.now();
+      const result = (ok, message) => ({ name, ok, message, ms: Date.now() - began });
+      try {
+        const r = await get(source, url, timeout);
+        if (!r.ok) return result(false, [`Fehler ${r.status}`, source === 'SerpApi' ? '' : said(r.body)].filter(Boolean).join(': '));
+        const good = read(r.body);
+        return result(!!good, good || 'Antwort hat ein unerwartetes Format');
+      } catch (err) {
+        if (!(err instanceof SourceError)) return result(false, 'Antwort hat ein unerwartetes Format');
+        return result(false, [err.message, err.detail].filter(Boolean).join(', '));
+      }
+    };
+    const count = (list, read, text) => { const n = list.map(read).filter(Boolean).length; return n && `${n} ${text}`; };
+    return Promise.all([
+      ask('Adressen', 'Transitous', geocodeUrl('Wien Hauptbahnhof'), 8000, b => count(b, readPlace, 'Treffer')),
+      ask('Bahn und Öffis', 'Transitous', transitUrl({ from: vienna, to: linz, time: Math.ceil(now / DAY) * DAY + DAY / 2, arriveBy: true }), 25000,
+        b => count(b.itineraries, readItinerary, 'Verbindungen')),
+      ask('Bahn mit Auto zum Bahnhof', 'Transitous', transitUrl({ from: vienna, to: linz, time: Math.ceil(now / DAY) * DAY + DAY / 2, arriveBy: true, drive: true }), 25000,
+        b => count(b.itineraries, readItinerary, 'Verbindungen')),
+      roadQueue(() => ask('Autofahrzeiten', 'OSRM', roadsUrl([vienna, linz]), 15000,
+        b => (b.durations[0][1] > 0 && b.distances[0][1] > 0) && `Wien – Linz ${Math.round(b.durations[0][1] / 60)} Min.`)),
+      // The account page does not count as a search
+      serpapiKey
+        ? ask('Flüge', 'SerpApi', query(base.serpapi, '/account.json', { api_key: serpapiKey }), 15000,
+          b => Number.isFinite(b.total_searches_left) && `Schlüssel gültig, noch ${b.total_searches_left} Suchen`)
+        : { name: 'Flüge', ok: null, message: 'Kein SerpApi-Schlüssel eingetragen', ms: 0 }
+    ]);
+  }
+
+  return { geocode, roads, transit, flights: serpapiKey ? flights : null, check };
 }
 
 const finite = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;

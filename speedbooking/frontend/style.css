@@ -141,3 +141,16 @@ details h4 { margin: 10px 0 4px; font-size: 1rem; font-weight: 700; }
 
 footer { padding: 28px 16px 24px; font-size: 0.824rem; color: var(--soft); }
 footer a { color: inherit; }
+
+/* ---------- Diagnosis ---------- */
+.check { padding: 28px 16px 0; }
+.check button {
+  min-height: 44px; padding: 0 16px; border: 2px solid var(--ink); border-radius: 6px; background: transparent; font-weight: 700;
+}
+.check button:disabled { opacity: .6; }
+.check p { margin-top: 10px; color: var(--soft); }
+.check ul { margin-top: 12px; }
+.check li { padding: 8px 0 8px 12px; border-left: 6px solid var(--walk); margin-bottom: 8px; overflow-wrap: anywhere; }
+.check li.bad { border-left-color: var(--rail); }
+.check li strong, .check li span { display: block; }
+.check li span { color: var(--soft); }

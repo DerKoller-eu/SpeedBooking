@@ -54,6 +54,15 @@ function limit(max, windowMs) {
 
 app.get('/api/info', (req, res) => res.json({ version, flights: !!src.flights }));
 
+// Shows which outside service answers. Needs no input and reveals neither key nor searches.
+app.post('/api/check', limit(3, 60000), express.json({ limit: '1kb' }), async (req, res) => {
+  // Reading a JSON body keeps other websites from triggering it, see /api/plan
+  if (!req.is('application/json')) return res.status(400).json({ error: 'Ungültige Anfrage' });
+  const services = await src.check();
+  for (const s of services) if (s.ok === false) console.warn(`Check ${s.name}: ${s.message}`);
+  res.json({ version, services });
+});
+
 app.get('/api/places', limit(120, 60000), async (req, res) => {
   const text = typeof req.query.text === 'string' ? req.query.text.trim() : '';
   if (text.length < 3 || text.length > 200) return res.json([]);

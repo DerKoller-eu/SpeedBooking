@@ -73,6 +73,15 @@ test('names from outside services cannot inject code', async () => {
   services.state.places = null;
 });
 
+test('diagnosis on the page', async () => {
+  const { page, errors, shot } = await open();
+  await page.tap('#run-check');
+  await page.locator('#check-result li').nth(4).waitFor();
+  assert.match(await page.locator('#check-result').textContent(), /Bahn und Öffis: in Ordnung/);
+  await shot('6-diagnose');
+  assert.deepEqual(errors, []);
+});
+
 test('dark mode and small screens', async () => {
   const { page, errors, shot } = await open({ colorScheme: 'dark', viewport: { width: 320, height: 640 } });
   await pick(page, 'from', 'haupt');

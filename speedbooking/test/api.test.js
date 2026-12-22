@@ -32,7 +32,7 @@ test('services see the app name, only SerpApi sees the key', async () => {
   assert.ok(services.requests.length > 3);
   for (const r of services.requests) {
     assert.match(r.headers['user-agent'], /^SpeedBooking\/\S+ \(\+https:\/\/github\.com\//);
-    assert.equal(JSON.stringify(r).includes(KEY), r.path === '/search.json', r.path);
+    assert.equal(JSON.stringify(r).includes(KEY), ['/search.json', '/account.json'].includes(r.path), r.path);
   }
 });
 
@@ -42,6 +42,30 @@ test('the key never reaches the browser or the log', async () => {
   assert.match(body, /lehnt den Schlüssel ab/);
   const pages = await Promise.all(['/', '/api/info', '/app.js'].map(async p => (await app.get(p)).text()));
   for (const text of [body, app.output(), ...pages]) assert.ok(!text.includes(KEY));
+});
+
+test('diagnosis names the broken service and keeps the key secret', async () => {
+  const good = await (await app.check()).json();
+  assert.deepEqual(good.services.map(s => s.ok), [true, true, true, true, true]);
+  assert.ok(!services.requests.some(r => r.path === '/search.json'), 'costs no flight search');
+  services.state.fail = 'osrm';
+  const bad = (await (await app.check()).json()).services;
+  assert.deepEqual(bad.filter(s => !s.ok).map(s => [s.name, s.message]), [['Autofahrzeiten', 'Fehler 500: broken']]);
+  services.state.fail = 'serpapi';
+  const text = await (await app.check()).text();
+  assert.match(text, /Fehler 401/);
+  assert.ok(!text.includes(KEY) && !app.output().includes(KEY));
+  assert.equal((await app.check()).status, 429);
+});
+
+test('diagnosis when nothing is reachable', async () => {
+  const dead = 'http://127.0.0.1:9';
+  const own = await startServer({ env: { TRANSITOUS_URL: dead, OSRM_URL: dead } });
+  try {
+    const r = (await (await own.check()).json()).services;
+    assert.deepEqual(r.map(s => s.ok), [false, false, false, false, null]);
+    assert.match(r[0].message, /nicht erreichbar/);
+  } finally { await own.stop(); }
 });
 
 test('rejects wrong input with an explanation', async () => {

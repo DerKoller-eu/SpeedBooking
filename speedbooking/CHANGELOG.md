@@ -1,5 +1,8 @@
 # Changelog
 
+## 202612222340
+- Neu: „Dienste prüfen“ zeigt, welcher Dienst antwortet und welcher Fehler kommt. Ohne Schlüssel und Adressen, zum Weitergeben geeignet.
+
 ## 202612222230
 Erste Version.
 

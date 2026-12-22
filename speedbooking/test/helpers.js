@@ -55,7 +55,7 @@ export async function startServices() {
     const point = s => { const [lat, lon] = s.split(',').map(Number); return { lat, lon }; };
     if (url.pathname === '/api/v1/geocode') {
       if (state.fail === 'transitous') return send(503, {});
-      return send(200, state.places ?? [GRAZ, HAMBURG].filter(p => p.name.toLowerCase().startsWith(q.text.toLowerCase())).map(p => ({
+      return send(200, state.places ?? [GRAZ, HAMBURG].filter(p => p.name.toLowerCase().startsWith(q.text.toLowerCase()) || q.text.startsWith('Wien')).map(p => ({
         type: 'ADDRESS', id: p.name, tokens: [], score: 1, areas: [{ name: p === GRAZ ? 'Graz' : 'Hamburg', adminLevel: 8, matched: true, default: true }],
         country: p === GRAZ ? 'AT' : 'DE', ...p })));
     }
@@ -65,11 +65,12 @@ export async function startServices() {
         arriveBy: q.arriveBy === 'true', drive: q.preTransitModes.includes('CAR') }) });
     }
     if (url.pathname.startsWith('/table/v1/driving/')) {
-      if (state.fail === 'osrm') return send(500, {});
+      if (state.fail === 'osrm') return send(500, { message: 'broken' });
       const p = url.pathname.split('/').pop().split(';').map(s => { const [lon, lat] = s.split(',').map(Number); return { lat, lon }; });
       const m = p.map(a => p.map(b => crow(a, b) * 1300));
       return send(200, { code: 'Ok', distances: m, durations: m.map(r => r.map(d => d / 25)) });
     }
+    if (url.pathname === '/account.json') return state.fail === 'serpapi' ? send(401, { error: `Invalid API key ${q.api_key}` }) : send(200, { total_searches_left: 240 });
     if (url.pathname === '/search.json') {
       if (state.fail === 'serpapi') return send(401, { error: 'Invalid API key.' });
       return send(200, { best_flights: fakeFlights(q.departure_id.split(',').find(c => ['GRZ', 'HAM'].includes(c)), q.arrival_id.split(',').find(c => ['GRZ', 'HAM'].includes(c)), q.outbound_date) });
@@ -105,6 +106,7 @@ export async function startServer({ env = {}, options = {} } = {}) {
     base, output: () => output,
     get: p => fetch(base + p),
     plan: body => fetch(`${base}/api/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    check: () => fetch(`${base}/api/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
     stop: () => new Promise(resolve => {
       fs.rmSync(dir, { recursive: true, force: true });
       if (child.exitCode !== null) return resolve();

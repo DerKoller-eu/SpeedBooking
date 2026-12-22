@@ -182,7 +182,7 @@ function render({ options, hints, notes, zones }) {
       el('p', {}, 'Nur aus Entfernungen geschätzt, je Richtung. Ob es diese Flüge gibt, ist nicht geprüft. Für echte Flugzeiten trage in der App-Konfiguration einen SerpApi-Schlüssel ein.'),
       el('ul', {}, hints.map(h => el('li', {}, el('span', {}, `${h.fromName} – ${h.toName}`), el('span', {}, `ca. ${duration(h.min)}`))))));
   }
-  if (notes.length) out.push(el('section', { class: 'block' }, el('h3', {}, 'Hinweise'), notes.map(n => el('p', {}, n))));
+  if (notes.length) out.push(el('section', { class: 'block' }, el('h3', {}, 'Hinweise'), notes.map(n => el('p', {}, n)), el('p', {}, 'Fehlt etwas? „Dienste prüfen“ weiter unten zeigt, welcher Dienst antwortet.')));
   $('result').replaceChildren(...out);
 }
 
@@ -225,6 +225,25 @@ function steps(list, zones, dir) {
     el('div', {}, s.text, s.note && el('span', {}, s.note)),
     el('b', {}, `${s.estimated ? 'ca. ' : ''}${brief(s.min)}`))));
 }
+
+// ---------- Diagnosis ----------
+$('run-check').addEventListener('click', async () => {
+  const out = $('check-result');
+  $('run-check').disabled = true;
+  out.replaceChildren(el('p', {}, 'Alle Dienste werden kurz abgefragt …'));
+  try {
+    const { version, services } = await api('check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const word = s => (s.ok === null ? 'aus' : s.ok ? 'in Ordnung' : 'Fehler');
+    out.replaceChildren(
+      el('ul', {}, services.map(s => el('li', { class: s.ok === false ? 'bad' : '' }, el('strong', {}, `${s.name}: ${word(s)}`),
+        el('span', {}, s.message + (s.ms ? ` (${(s.ms / 1000).toFixed(1).replace('.', ',')} s)` : ''))))),
+      el('p', {}, `Version ${version}, ${new Date().toLocaleString('de-AT')}. Enthält weder Schlüssel noch deine Adressen.`));
+  } catch (err) {
+    out.replaceChildren(el('p', {}, err.message));
+  } finally {
+    $('run-check').disabled = false;
+  }
+});
 
 // ---------- Start ----------
 defaultDates();
