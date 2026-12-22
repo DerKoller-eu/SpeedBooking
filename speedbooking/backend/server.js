@@ -23,7 +23,7 @@ const app = express();
 app.disable('x-powered-by');
 
 // Only the Home Assistant Ingress proxy may connect (set in run.sh). It has already checked the login;
-// other containers in the same network have not. Unset = no restriction, for local development.
+// other containers in the same network have not. Unset = local development, see app.listen.
 const allowed = (process.env.ALLOWED_PROXY_IPS ?? '').split(',').map(s => s.trim()).filter(Boolean);
 app.use((req, res, next) => {
   // The socket address, because X-Forwarded-For can be forged
@@ -90,7 +90,8 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'In der App ist ein Fehler aufgetreten. Details stehen im Protokoll.' });
 });
 
-app.listen(process.env.PORT ?? 8099, () => {
+// Without the proxy check only this computer may connect
+app.listen(process.env.PORT ?? 8099, allowed.length ? '0.0.0.0' : '127.0.0.1', () => {
   dropRoot();
   console.log(`SpeedBooking ${version} is running (flights: ${src.flights ? 'on' : 'no key'})`);
 });

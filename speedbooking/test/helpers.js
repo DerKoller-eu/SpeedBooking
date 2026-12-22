@@ -47,10 +47,11 @@ export function fakeFlights(from, to, date, times = ['06:40', '11:10', '19:30'])
 
 // Stand-in for Transitous, OSRM and SerpApi. Set `fail` to 'transitous', 'osrm' or 'serpapi' to break one.
 export async function startServices() {
-  const requests = [], state = { fail: null, places: null };
+  const requests = [], state = { fail: null, places: null, raw: null };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x'), q = Object.fromEntries(url.searchParams);
     requests.push({ path: url.pathname, query: q, headers: req.headers });
+    if (state.raw) return state.raw(res);
     const send = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
     const point = s => { const [lat, lon] = s.split(',').map(Number); return { lat, lon }; };
     if (url.pathname === '/api/v1/geocode') {

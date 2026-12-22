@@ -29,12 +29,23 @@ Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen. Gleiche Suchen i
 - **Flug:** 10 Minuten zwischen Parkplatz und Terminal, 20 Minuten nach der Landung. Zum Ziel bis 60 km Taxi, darüber Mietwagen, oder Öffis, wenn sie schneller sind.
 - **Gesamtzeit:** Reisezeit beider Richtungen samt Wartezeit vor und nach dem Termin. Bei einer Übernachtung zählt die Nacht nicht mit, sie steht als Hinweis dabei.
 
+## Datenschutz
+
+Die App läuft bei dir, braucht für die Suche aber fremde Dienste. Alle sehen dabei die öffentliche IP-Adresse deines Anschlusses.
+
+- **Transitous** bekommt, was du ins Adressfeld tippst, und zwar schon während des Tippens ab drei Zeichen. Bei der Suche kommen Start, Ziel und Reisezeit als Koordinaten und Uhrzeit dazu. Laut [Datenschutzerklärung](https://transitous.org/privacy) speichert Transitous IP-Adresse, Zeit und vollständige Abfrage bis zu zwei Tage.
+- **OSRM bei FOSSGIS** bekommt die Koordinaten von Start, Ziel und Flughäfen für die Fahrzeiten und schreibt Abfragen in ein [Server-Protokoll](https://routing.openstreetmap.de/about.html).
+- **SerpApi**, nur mit eingetragenem Schlüssel, bekommt Flughäfen, Datum und deinen Schlüssel und fragt damit Google Flights ab. Deine Adressen bekommt es nicht.
+
+Zuletzt gesuchte Orte liegen nur in deinem Browser. Antworten der Dienste bleiben höchstens 24 Stunden im Arbeitsspeicher der App und sind nach einem Neustart weg. Deine Adressen stehen nicht im Protokoll der App.
+
 ## Wenn etwas nicht klappt
 
 „Dienste prüfen“ unten in der App fragt jeden Dienst einmal ab und zeigt, wer antwortet und welcher Fehler kommt. Das Ergebnis enthält weder deinen Schlüssel noch deine Adressen, du kannst also einen Screenshot davon weitergeben. Eine Flugsuche wird dabei nicht verbraucht.
 
 ## Grenzen
 
+- Zum Schutz der Gratisdienste stellt die App in 24 Stunden höchstens 500 Fahrplan- und 40 Flugabfragen. Das reicht für mindestens zehn verschiedene Reisen mit Flügen, ohne Flüge für deutlich mehr. Ein Neustart setzt den Zähler zurück.
 - Flughäfen sind derzeit nur für Europa hinterlegt.
 - Fahrpläne reichen oft nur einige Wochen voraus.
 - Fällt ein Dienst aus, rechnet die App mit den übrigen weiter und sagt, was fehlt.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 202612222350
+Ergebnis der ersten Sicherheitsprüfung.
+
+- Weiterleitungen fremder Dienste werden abgelehnt, damit Schlüssel und Adressen nie bei einem anderen Server landen.
+- Tageslimit für Fahrplan- und Flugabfragen, Obergrenze für die Größe von Antworten.
+- Unerwartete Antworten eines Dienstes bringen die Suche nicht mehr zum Absturz.
+- Anleitung mit Datenschutzteil: welcher Dienst was bekommt.
+
 ## 202612222340
 - Neu: „Dienste prüfen“ zeigt, welcher Dienst antwortet und welcher Fehler kommt. Ohne Schlüssel und Adressen, zum Weitergeben geeignet.
 

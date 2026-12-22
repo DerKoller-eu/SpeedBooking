@@ -7,6 +7,7 @@ export const DAY = 24 * 60 * MIN;
 const formats = new Map();
 function format(tz) {
   if (!formats.has(tz)) {
+    if (formats.size >= 100) formats.clear(); // zones can come from outside, in any spelling
     formats.set(tz, new Intl.DateTimeFormat('en-GB', {
       timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', second: '2-digit'

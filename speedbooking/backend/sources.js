@@ -43,10 +43,34 @@ function cache(ttl, max = 500) {
 }
 
 const HOUR = 3600000;
+const MAX_BYTES = 10 * 1024 * 1024;
+
+// Stops real requests once `max` were sent within 24 hours
+function quota(source, max) {
+  let sent = [];
+  return () => {
+    const now = Date.now();
+    sent = sent.filter(t => t > now - 24 * HOUR);
+    if (sent.length >= max) throw new SourceError(source, 'hat das Tageslimit dieser App erreicht, morgen geht es weiter');
+    sent.push(now);
+  };
+}
+
+async function readBody(res) {
+  let size = 0;
+  const chunks = [];
+  for await (const c of res.body ?? []) {
+    size += c.length;
+    if (size > MAX_BYTES) throw Object.assign(new Error('too large'), { code: 'zu große Antwort' });
+    chunks.push(c);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
+}
+
 // Everything on rails, roads and water, but no planes: flights need check-in times and are handled separately
 const TRANSIT = 'RAIL,COACH,BUS,TRAM,FERRY,FUNICULAR,AERIAL_LIFT,OTHER';
 
-export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = {}) {
+export function createSources({ version = 'dev', serpapiKey = '', urls = {}, perDay = {} } = {}) {
   const base = {
     transitous: 'https://api.transitous.org',
     osrm: 'https://routing.openstreetmap.de/routed-car',
@@ -57,18 +81,32 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
   const transitQueue = queue(3), roadQueue = queue(1, base.osrm.startsWith('https') ? 1000 : 0), flightQueue = queue(2);
   const geoCache = cache(24 * HOUR), roadCache = cache(24 * HOUR), transitCache = cache(HOUR / 4), flightCache = cache(6 * HOUR);
 
+  // Transitous wants to be asked first from 720 connections a day; SerpApi gives 250 searches a month for free
+  const countTransit = quota('Transitous', perDay.transit ?? 500), countFlight = quota('SerpApi', perDay.flights ?? 40);
+
   async function get(source, url, timeout) {
     let res, body;
     try {
-      res = await fetch(url, { headers: { 'User-Agent': agent, Accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
-      body = await res.json().catch(() => null);
+      res = await fetch(url, { headers: { 'User-Agent': agent, Accept: 'application/json' },
+        redirect: 'error', // a redirect could carry the key or addresses to another host
+        signal: AbortSignal.timeout(timeout) });
+      body = await readBody(res);
     } catch (err) {
       const failure = new SourceError(source, err.name === 'TimeoutError' ? 'antwortet nicht rechtzeitig' : 'ist nicht erreichbar');
-      failure.detail = err.cause?.code; // such as ENOTFOUND, never the address
+      // Such as ENOTFOUND, never the address
+      failure.detail = /redirect/.test(err.cause?.message) ? 'Weiterleitung abgelehnt'
+        : typeof err.code === 'string' ? err.code : err.cause?.code;
       throw failure;
     }
     return { status: res.status, ok: res.ok, body };
   }
+  // Services can change their format; that is their error, not a crash of the app
+  const read = (source, job) => {
+    try { return job(); } catch (err) {
+      if (err instanceof SourceError) throw err;
+      throw new SourceError(source, 'liefert eine unerwartete Antwort');
+    }
+  };
   const query = (b, path, params) => {
     const u = new URL(b + path);
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') u.searchParams.set(k, String(v));
@@ -95,7 +133,7 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
     return geoCache(key, async () => {
       const r = await get('Transitous', geocodeUrl(text.trim()), 8000);
       if (!r.ok || !Array.isArray(r.body)) throw new SourceError('Transitous', `meldet Fehler ${r.status}`, r.status);
-      return r.body.map(readPlace).filter(Boolean);
+      return read('Transitous', () => r.body.map(readPlace).filter(Boolean));
     });
   }
 
@@ -105,8 +143,10 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
     return roadCache(url.pathname, () => roadQueue(async () => {
       const r = await get('OSRM', url, 15000);
       if (r.body?.code !== 'Ok') throw new SourceError('OSRM', `meldet Fehler ${r.status}`, r.status);
-      return r.body.durations.map((row, i) => row.map((s, j) => s == null ? null
-        : { min: Math.round(s / 60), km: Math.round((r.body.distances?.[i]?.[j] ?? 0) / 1000) }));
+      return read('OSRM', () => points.map((_, i) => points.map((_, j) => {
+        const s = r.body.durations[i][j], m = r.body.distances[i][j];
+        return Number.isFinite(s) && Number.isFinite(m) ? { min: Math.round(s / 60), km: Math.round(m / 1000) } : null;
+      })));
     }));
   }
 
@@ -114,9 +154,10 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
   function transit(q) {
     const url = transitUrl(q);
     return transitCache(url.search, () => transitQueue(async () => {
+      countTransit();
       const r = await get('Transitous', url, 25000);
       if (!r.ok) throw new SourceError('Transitous', `meldet Fehler ${r.status}`, r.status);
-      return (r.body?.itineraries ?? []).map(readItinerary).filter(Boolean);
+      return read('Transitous', () => (r.body?.itineraries ?? []).map(readItinerary).filter(Boolean));
     }));
   }
 
@@ -124,6 +165,7 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
   function flights(fromCodes, toCodes, date) {
     const from = [...fromCodes].sort().join(','), to = [...toCodes].sort().join(',');
     return flightCache(`${from}|${to}|${date}`, () => flightQueue(async () => {
+      countFlight();
       const r = await get('SerpApi', query(base.serpapi, '/search.json', {
         engine: 'google_flights', type: 2, departure_id: from, arrival_id: to, outbound_date: date,
         stops: 2, sort_by: 5, currency: 'EUR', hl: 'de', gl: 'at', api_key: serpapiKey
@@ -133,7 +175,7 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
       if (r.status === 401) throw new SourceError('SerpApi', 'lehnt den Schlüssel ab', 401);
       if (r.status === 429) throw new SourceError('SerpApi', 'hat für diesen Monat keine freien Suchen mehr', 429);
       if (!r.ok || error) throw new SourceError('SerpApi', `meldet Fehler ${r.status}`, r.status);
-      return [...(r.body?.best_flights ?? []), ...(r.body?.other_flights ?? [])].map(readFlight).filter(Boolean);
+      return read('SerpApi', () => [...(r.body?.best_flights ?? []), ...(r.body?.other_flights ?? [])].map(readFlight).filter(Boolean));
     }));
   }
 
@@ -142,20 +184,21 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {} } = 
   async function check(now = Date.now()) {
     const vienna = { lat: 48.1852, lon: 16.3761 }, linz = { lat: 48.2903, lon: 14.2919 };
     const said = b => (typeof b?.error === 'string' ? b.error : typeof b?.message === 'string' ? b.message : '').slice(0, 160);
-    const ask = async (name, source, url, timeout, read) => {
+    const ask = async (name, source, url, timeout, summary) => {
       const began = Date.now();
       const result = (ok, message) => ({ name, ok, message, ms: Date.now() - began });
       try {
+        if (url.pathname.endsWith('/plan')) countTransit();
         const r = await get(source, url, timeout);
         if (!r.ok) return result(false, [`Fehler ${r.status}`, source === 'SerpApi' ? '' : said(r.body)].filter(Boolean).join(': '));
-        const good = read(r.body);
+        const good = summary(r.body);
         return result(!!good, good || 'Antwort hat ein unerwartetes Format');
       } catch (err) {
         if (!(err instanceof SourceError)) return result(false, 'Antwort hat ein unerwartetes Format');
         return result(false, [err.message, err.detail].filter(Boolean).join(', '));
       }
     };
-    const count = (list, read, text) => { const n = list.map(read).filter(Boolean).length; return n && `${n} ${text}`; };
+    const count = (list, parse, text) => { const n = list.map(parse).filter(Boolean).length; return n && `${n} ${text}`; };
     return Promise.all([
       ask('Adressen', 'Transitous', geocodeUrl('Wien Hauptbahnhof'), 8000, b => count(b, readPlace, 'Treffer')),
       ask('Bahn und Öffis', 'Transitous', transitUrl({ from: vienna, to: linz, time: Math.ceil(now / DAY) * DAY + DAY / 2, arriveBy: true }), 25000,
@@ -179,7 +222,7 @@ const finite = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Mat
 
 export function readPlace(m) {
   if (!m || !finite(m.lat, m.lon) || typeof m.name !== 'string' || !m.name) return null;
-  const areas = Array.isArray(m.areas) ? m.areas : [];
+  const areas = Array.isArray(m.areas) ? m.areas.filter(Boolean) : [];
   const town = (areas.find(a => a.default) ?? areas.find(a => a.adminLevel >= 6 && a.adminLevel <= 8))?.name ?? '';
   const country = typeof m.country === 'string' ? m.country.toUpperCase() : '';
   const street = m.street ? `${m.street} ${m.houseNumber ?? ''}`.trim() : '';
