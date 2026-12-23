@@ -54,6 +54,7 @@ Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant
 ## So wird gerechnet
 
 - **Auto:** Fahrzeit ohne Stau, dazu 15 Minuten Pause je 2,5 Stunden.
+- **Bahn mit Auto:** von zu Hause direkt zum Bahnhof, höchstens 75 Minuten, dazu 5 Minuten zum Bahnsteig. Ein Umstieg weniger zählt bei der Auswahl wie 10 Minuten. Das Auto wird am selben Bahnhof abgeholt, an dem es steht. Gibt es dafür keine Verbindung, steht „mit Taxi“ im Titel. Ob Parkplätze frei sind, weiß die App nicht.
 - **Flug:** 10 Minuten zwischen Parkplatz und Terminal, 20 Minuten nach der Landung. Zum Ziel bis 60 km Taxi, darüber Mietwagen, oder Öffis, wenn sie schneller sind.
 - **Gesamtzeit:** Reisezeit beider Richtungen samt Wartezeit vor und nach dem Termin. Bei einer Übernachtung zählt die Nacht nicht mit, sie steht als Hinweis dabei.
 
@@ -70,10 +71,10 @@ Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant
 Die App läuft bei dir, braucht für die Suche aber fremde Dienste. Alle sehen dabei die öffentliche IP-Adresse deines Anschlusses.
 
 - **Transitous** bekommt, was du ins Adressfeld tippst, und zwar schon während des Tippens ab drei Zeichen. Bei der Suche kommen Start, Ziel und Reisezeit als Koordinaten und Uhrzeit dazu. Laut [Datenschutzerklärung](https://transitous.org/privacy) speichert Transitous IP-Adresse, Zeit und vollständige Abfrage bis zu zwei Tage.
-- **OSRM bei FOSSGIS** bekommt die Koordinaten von Start, Ziel und Flughäfen für die Fahrzeiten und schreibt Abfragen in ein [Server-Protokoll](https://routing.openstreetmap.de/about.html).
+- **OSRM bei FOSSGIS** bekommt die Koordinaten von Start, Ziel, Flughäfen und Bahnhöfen für die Fahrzeiten und schreibt Abfragen in ein [Server-Protokoll](https://routing.openstreetmap.de/about.html).
 - **SerpApi**, nur mit eingetragenem Schlüssel, bekommt Flughäfen, Datum und deinen Schlüssel, beim Berechnen der Kosten mit Übernachtung auch den Zielort, und fragt damit Google Flights und Google Hotels ab. Deine Adressen bekommt es nicht.
 
-Zuletzt gesuchte Orte liegen nur in deinem Browser. Antworten der Dienste bleiben höchstens 24 Stunden im Arbeitsspeicher der App und sind nach einem Neustart weg. Deine Adressen stehen nicht im Protokoll der App.
+Zuletzt gesuchte Orte liegen nur in deinem Browser. Antworten der Dienste bleiben höchstens 24 Stunden im Arbeitsspeicher der App, deine Suche mit Start, Ziel und Termin bis zu 6 Stunden. Nach einem Neustart ist beides weg. Deine Adressen stehen nicht im Protokoll der App.
 
 ## Wenn etwas nicht klappt
 
@@ -82,7 +83,6 @@ Zuletzt gesuchte Orte liegen nur in deinem Browser. Antworten der Dienste bleibe
 ## Grenzen
 
 - Zum Schutz der Gratisdienste stellt die App in 24 Stunden höchstens 500 Fahrplanabfragen und 40 Abfragen für Flüge und Hotels. Das reicht für mindestens acht verschiedene Reisen mit Flügen, ohne Flüge für deutlich mehr. Ein Neustart setzt den Zähler zurück.
-- „Bahn mit Auto/Taxi zum Bahnhof“ kann hin und zurück verschiedene Bahnhöfe nutzen. Dann passt es nur, wenn dich jemand bringt oder du ein Taxi nimmst.
 - Flughäfen sind derzeit nur für Europa hinterlegt.
 - Fahrpläne reichen oft nur einige Wochen voraus.
 - Fällt ein Dienst aus, rechnet die App mit den übrigen weiter und sagt, was fehlt.

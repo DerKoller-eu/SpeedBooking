@@ -28,7 +28,8 @@ export function fakeItineraries({ from, to, time, arriveBy, drive }) {
     const hour = Math.floor(time / (60 * MIN)) * 60 * MIN;
     const start = arriveBy ? hour - (travel + i * 60) * MIN : hour + (60 + i * 60) * MIN;
     const at = m => new Date(start + m * MIN).toISOString();
-    const leg = (mode, a, b, x, y, line) => ({ mode, startTime: at(a), endTime: at(b), from: { name: x }, to: { name: y }, displayName: line });
+    const near = p => ({ lat: p.lat + 0.05, lon: p.lon }), spots = { 'Bahnhof A': near(from), 'Bahnhof B': { lat: (from.lat + to.lat) / 2, lon: (from.lon + to.lon) / 2 }, 'Bahnhof C': near(to) };
+    const leg = (mode, a, b, x, y, line) => ({ mode, startTime: at(a), endTime: at(b), from: { name: x, ...spots[x] }, to: { name: y, ...spots[y] }, displayName: line });
     const mid = Math.round(travel / 2), street = drive ? 'CAR_DROPOFF' : 'WALK';
     out.push({ startTime: at(0), endTime: at(travel), transfers: 1, legs: [
       leg(street, 0, 10, 'START', 'Bahnhof A'), leg('HIGHSPEED_RAIL', 10, mid, 'Bahnhof A', 'Bahnhof B', 'RJ 100'),

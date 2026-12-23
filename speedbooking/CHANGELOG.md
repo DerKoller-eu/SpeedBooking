@@ -1,5 +1,10 @@
 # Changelog
 
+## 202612231300
+- Mit dem Auto geht es direkt zum passenden Bahnhof. Die App lässt dich nicht mehr unterwegs in Bus oder S-Bahn umsteigen, wenn du gleich weiterfahren kannst.
+- Das eigene Auto steht hin und zurück am selben Bahnhof. Gibt es dafür keine Verbindung, rechnet die App mit dem Taxi und sagt das im Titel.
+- Vom Start zum Bahnhof sind jetzt bis zu 75 Minuten Autofahrt möglich statt 30. So kommen auch größere Bahnhöfe infrage.
+
 ## 202612231200
 - Kosten werden erst berechnet, wenn du auf „Kosten“ umschaltest, und je Suche nur einmal. Vorher sucht die App keine Hotels und spart so Abfragen.
 - Der Stundensatz für die Reisezeit und die Diäten sind weg. Es zählen nur noch Einkaufspreise und das Kilometergeld.

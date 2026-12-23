@@ -11,6 +11,9 @@ export const DEFAULTS = {
   exit: 20,            // from landing to the airport exit
   parking: 10,         // from the car park to the terminal
   taxiWait: 5,
+  stationMaxMin: 75,   // longest drive from home to a station; the timetable service itself looks up to 60
+  stationWalk: 5,      // between the car and the platform
+  perChange: 10,       // with the car: minutes one change less is worth
   rental: 20,          // picking up or returning a rental car
   taxiMaxKm: 60,       // beyond this a rental car replaces the taxi
   pauseEvery: 150, pause: 15, // breaks when driving yourself
@@ -112,36 +115,121 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
   }
 
   // --- Trains and buses ------------------------------------------------
-  async function publicTransport(driveToStation) {
-    const ask = (way, time, window) => src.transit(way === 'out'
-      ? { from, to, time, arriveBy: true, drive: driveToStation, window }
-      : { from: to, to: from, time, arriveBy: false, drive: driveToStation, window });
-    const best = (list, value) => list.reduce((a, b) => (!a || value(b) < value(a) ? b : a), null);
-    const length = i => i.end - i.start;
+  // byCar: with a car between home and the station. The own car has to be picked up where it was parked, so
+  // both ways then use the same station. Only if there is no such connection the trip needs a taxi.
+  async function publicTransport(byCar) {
+    const minutes = (a, b) => Math.round((b - a) / MIN), length = i => minutes(i.start, i.end);
+    const rate = (list, value) => list.map(it => ({ it, value: value(it) }));
+    const plain = async (way, time, window) => {
+      const list = await src.transit(way === 'out'
+        ? { from, to, time, arriveBy: true, drive: byCar && 'first', window }
+        : { from: to, to: from, time, arriveBy: false, drive: byCar && 'last', window });
+      return byCar ? driveThrough(list, way) : list;
+    };
+    const out = async ask => {
+      const same = (await ask('out', D, 7200)).filter(i => i.end <= D), fits = same.filter(i => !tooEarly(i.start));
+      if (fits.length) return rate(fits, i => minutes(i.start, D)).map(x => ({ ...x, wait: minutes(x.it.end, D), night: false }));
+      const eve = (await ask('out', dayBefore, 14400)).filter(i => i.end <= dayBefore);
+      return (eve.length ? rate(eve, length) : rate(same, i => minutes(i.start, D)))
+        .map(x => ({ ...x, wait: 0, night: local(x.it.end, to.tz).date < local(S, to.tz).date }));
+    };
+    const back = async ask => {
+      const same = (await ask('back', E, 7200)).filter(i => i.start >= E), fits = same.filter(i => !tooLate(i.end));
+      if (fits.length) return rate(fits, i => minutes(E, i.end)).map(x => ({ ...x, wait: minutes(E, x.it.start), night: false }));
+      const next = (await ask('back', nextDay('07:00'), 14400)).filter(i => i.start >= nextDay('07:00'));
+      return (next.length ? rate(next, length) : rate(same, i => minutes(E, i.end)))
+        .map(x => ({ ...x, wait: 0, night: local(x.it.start, to.tz).date > local(E, to.tz).date }));
+    };
+    // Nobody gets out of the car for a bus to the train, unless that saves a lot of time
+    const effort = x => x.value + (byCar ? (x.it.legs.filter(isRide).length - 1) * C.perChange : 0);
+    const least = list => list.reduce((a, b) => (!a || effort(b) < effort(a) ? b : a), null);
+    const pair = (outs, backs, fits) => {
+      let best = null, v = Infinity;
+      for (const o of outs) for (const b of backs) if (fits(o, b) && effort(o) + effort(b) < v) { v = effort(o) + effort(b); best = { o, b }; }
+      return best && { ...best, v };
+    };
+    const together = (o, b) => !byCar || sameStation(o.it.station, b.it.station);
 
-    const out = async () => {
-      const same = best((await ask('out', D, 7200)).filter(i => i.end <= D), i => D - i.start);
-      if (same && !tooEarly(same.start)) return { it: same, wait: Math.round((D - same.end) / MIN), night: false };
-      const eve = best((await ask('out', dayBefore, 14400)).filter(i => i.end <= dayBefore), length);
-      const it = eve ?? same;
-      return it && { it, wait: 0, night: local(it.end, to.tz).date < local(S, to.tz).date };
-    };
-    const back = async () => {
-      const same = best((await ask('back', E, 7200)).filter(i => i.start >= E), i => i.end - E);
-      if (same && !tooLate(same.end)) return { it: same, wait: Math.round((same.start - E) / MIN), night: false };
-      const next = best((await ask('back', nextDay('07:00'), 14400)).filter(i => i.start >= nextDay('07:00')), length);
-      const it = next ?? same;
-      return it && { it, wait: 0, night: local(it.start, to.tz).date > local(E, to.tz).date };
-    };
-    const [o, b] = await Promise.all([out(), back()]);
-    if (!o || !b) return null;
-    const part = (x, way) => ({ steps: transitSteps(x.it, way === 'out' ? from : to, way === 'out' ? to : from, way === 'out' ? 'first' : 'last'), wait: x.wait, night: x.night });
-    const O = part(o, 'out'), B = part(b, 'back');
-    const main = [...o.it.legs, ...b.it.legs].filter(l => !STREET.has(l.mode))
+    const [outs, backs] = await Promise.all([out(plain), back(plain)]);
+    if (!outs.length || !backs.length) return null;
+    let found = pair(outs, backs, together), ownCar = true;
+    if (!found) {
+      // Search the other way once more, for exactly the station where the car would be
+      const [x, y] = [least(outs), least(backs)];
+      const retry = async (way, spot) => (spot?.park ? (way === 'out' ? out : back)(fromStation(spot)).catch(err => { if (!err.source) throw err; return []; }) : []);
+      const [moreBacks, moreOuts] = await Promise.all([retry('back', x.it), retry('out', y.it)]);
+      found = [pair([x], moreBacks, together), pair(moreOuts, [y], together)].filter(Boolean).sort((p, q) => p.v - q.v)[0];
+      if (!found) { ownCar = false; found = pair(outs, backs, () => true); }
+    }
+    const { o, b } = found, home = ownCar ? 'car' : 'taxi';
+    const O = { steps: transitSteps(o.it, from, to, 'first', home), wait: o.wait, night: o.night };
+    const B = { steps: transitSteps(b.it, to, from, 'last', home), wait: b.wait, night: b.night };
+    const main = [...o.it.legs, ...b.it.legs].filter(isRide)
       .reduce((a, l) => (!a || l.end - l.start > a.end - a.start ? l : a), null);
     if (!main) return null;
     const type = ['BUS', 'COACH'].includes(main.mode) ? 'bus' : 'train';
     return finish(type, type === 'bus' ? 'Bus' : 'Bahn', O, B, { rides: [{ label: type === 'bus' ? 'Bus' : 'Bahn', km: distance * DETOUR, times: 2 }] });
+  }
+
+  // The part by car between home and the platform. r = { min, km } from the road service
+  const carThere = (r, platform, name) => {
+    const arrive = platform - C.stationWalk * MIN, start = arrive - r.min * MIN;
+    return [{ mode: 'CAR', start, end: arrive, from: 'START', to: name, km: r.km, line: '' }, { mode: 'PARK', start: arrive, end: platform, from: '', to: '', line: '' }];
+  };
+  const carHome = (r, platform, name) => {
+    const leave = platform + C.stationWalk * MIN;
+    return [{ mode: 'PARK', start: platform, end: leave, from: '', to: '', line: '' }, { mode: 'CAR', start: leave, end: leave + r.min * MIN, from: name, to: 'END', km: r.km, line: '' }];
+  };
+
+  // Connections between the destination and the station where the car of `it` is parked
+  const fromStation = ({ station, park }) => async (way, time, window) => {
+    const p = { lat: station.lat, lon: station.lon };
+    const list = await src.transit(way === 'out'
+      ? { from: p, to, time, arriveBy: true, drive: 'atDestination', window }
+      : { from: to, to: p, time, arriveBy: false, drive: 'atDestination', window });
+    return list.filter(it => it.legs.some(isRide)).map(it => {
+      const car = way === 'out' ? carThere(park.there, it.start, station.name) : carHome(park.home, it.end, station.name);
+      const legs = it.legs.map(l => ({ ...l, from: way === 'out' && l.from === 'START' ? station.name : l.from, to: way === 'back' && l.to === 'END' ? station.name : l.to }));
+      return way === 'out' ? { ...it, station, park, start: car[0].start, legs: [...car, ...legs] } : { ...it, station, park, end: car[1].end, legs: [...legs, ...car] };
+    });
+  };
+
+  // Who already sits in the car can drive on to a later station of the same connection. Gives every
+  // sensible variant of each connection: car straight to one of its stations, then on by train.
+  async function driveThrough(list, way) {
+    const first = way === 'out', stations = [];
+    const rides = it => { const r = it.legs.filter(isRide); return first ? r : r.reverse(); };
+    const stop = l => (first ? l.fromAt && { ...l.fromAt, name: l.from } : l.toAt && { ...l.toAt, name: l.to });
+    const known = p => stations.findIndex(q => crow(p, q) < 0.3);
+    const usesCar = it => {
+      const legs = first ? it.legs : [...it.legs].reverse();
+      return legs.slice(0, legs.findIndex(isRide)).some(l => l.mode !== 'WALK');
+    };
+    const cars = new Set(list.filter(it => it.legs.some(isRide) && usesCar(it)));
+    for (const it of cars) for (const l of rides(it)) {
+      const p = stop(l);
+      if (p && crow(from, p) <= 100 && known(p) < 0 && stations.length < 24) stations.push(p);
+    }
+    let times = null;
+    if (stations.length) {
+      try { times = await src.roads([from, ...stations]); } catch (err) { if (!err.source) throw err; }
+    }
+    return list.flatMap(it => {
+      if (!cars.has(it)) return [{ ...it, station: null }];
+      const variants = !times ? [] : rides(it).flatMap(ride => {
+        const p = stop(ride), i = p ? known(p) + 1 : 0;
+        const park = i && times[0][i] && times[i][0] && { there: times[0][i], home: times[i][0] };
+        if (!park || Math.max(park.there.min, park.home.min) > C.stationMaxMin) return [];
+        const at = it.legs.indexOf(ride);
+        if (first) {
+          const car = carThere(park.there, ride.start, p.name);
+          return [{ ...it, station: p, park, start: car[0].start, legs: [...car, ...it.legs.slice(at)] }];
+        }
+        const car = carHome(park.home, ride.end, p.name);
+        return [{ ...it, station: p, park, end: car[1].end, legs: [...it.legs.slice(0, at + 1), ...car] }];
+      });
+      return variants.length ? variants : [{ ...it, station: stop(rides(it)[0]) ?? UNKNOWN }];
+    });
   }
 
   const walkJob = publicTransport(false).catch(err => { failed(err, 'Bahn und Öffis fehlen'); return null; });
@@ -152,7 +240,8 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
   if (viaCar && [...viaCar.out.steps, ...viaCar.back.steps].some(s => s.kind === 'car' || s.kind === 'taxi')
     && (!walk || viaCar.total <= walk.total - 10)) {
     viaCar.id += '-drive';
-    viaCar.title += ' mit Auto/Taxi zum Bahnhof';
+    const own = [...viaCar.out.steps, ...viaCar.back.steps].some(s => s.kind === 'car');
+    viaCar.title += own ? ' mit Auto zum Bahnhof' : ' mit Taxi zum Bahnhof';
     options.push(viaCar);
   }
   if (!walk && !viaCar && !notes.some(n => n.startsWith('Bahn'))) {
@@ -359,7 +448,11 @@ export async function planTrip({ from, to, start, end }, src, airports, config =
 }
 
 const roadLabel = p => (p.last.some(s => s.kind === 'rental') ? 'Mietwagen' : 'Taxi');
-const STREET = new Set(['WALK', 'BIKE', 'RENTAL', 'CAR', 'CAR_PARKING', 'CAR_DROPOFF', 'ODM', 'RIDE_SHARING', 'FLEX']);
+const STREET = new Set(['WALK', 'BIKE', 'RENTAL', 'CAR', 'CAR_PARKING', 'CAR_DROPOFF', 'ODM', 'RIDE_SHARING', 'FLEX', 'PARK']);
+const isRide = l => !STREET.has(l.mode);
+const UNKNOWN = {}; // a car is needed, but nobody knows where it would be parked
+// null = no car at home. Large stations have several stops and spellings, but the next underground stop is another station.
+const sameStation = (a, b) => a === b ? a !== UNKNOWN : !!a && !!b && a !== UNKNOWN && b !== UNKNOWN && crow(a, b) < (a.name === b.name ? 1 : 0.5);
 const NAMES = {
   BUS: 'Bus', COACH: 'Fernbus', TRAM: 'Straßenbahn', SUBWAY: 'U-Bahn', SUBURBAN: 'S-Bahn', FERRY: 'Fähre',
   FUNICULAR: 'Standseilbahn', AERIAL_LIFT: 'Seilbahn', OTHER: 'Öffis'
@@ -368,10 +461,10 @@ const gap = (from, to, text = 'Warten') => (to - from >= MIN
   ? [{ kind: 'wait', min: Math.round((to - from) / MIN), start: from, end: to, text, estimated: false }] : []);
 const withGap = (from, steps) => [...gap(from, steps[0].start), ...steps];
 
-// Timetable legs -> steps, with waiting times in between. homeLeg: at which end ('first', 'last') home is
-function transitSteps(it, from, to, homeLeg) {
+// Timetable legs -> steps, with waiting times in between. homeLeg: at which end ('first', 'last') home is,
+// homeBy: 'car' for the own car there, otherwise 'taxi'
+function transitSteps(it, from, to, homeLeg, homeBy = 'taxi') {
   const { legs } = it, steps = [];
-  const isRide = l => !STREET.has(l.mode);
   const firstRide = legs.findIndex(isRide), lastRide = legs.findLastIndex(isRide);
   // Drop-off points have no name; then the end of the following walk says where it goes
   const goal = i => {
@@ -391,11 +484,14 @@ function transitSteps(it, from, to, homeLeg) {
       if (last.kind === 'wait') Object.assign(last, { end: l.start, min: Math.round((l.start - last.start) / MIN) });
       else steps.push(...gap(last.end, l.start, i > firstRide && isRide(l) ? 'Umsteigen' : 'Warten'));
     }
-    if (l.mode === 'WALK') {
+    if (l.mode === 'PARK') {
+      steps.push({ ...base, kind: 'wait', text: i < firstRide ? (homeBy === 'car' ? 'Parken und Weg zum Bahnsteig' : 'Weg zum Bahnsteig') : `Weg zum ${homeBy === 'car' ? 'Auto' : 'Taxi'}` });
+    } else if (l.mode === 'WALK') {
       if (min >= 1 || !steps.length) steps.push({ ...base, kind: 'walk', text: `Zu Fuß bis ${goal(i)}` });
     } else if (!isRide(l)) {
       const home = homeLeg === 'first' ? i < firstRide : homeLeg === 'last' && i > lastRide;
-      steps.push({ ...base, km, kind: home ? 'car' : 'taxi', text: `${home ? 'Auto oder Taxi' : 'Taxi'} bis ${goal(i)}` });
+      const own = home && homeBy === 'car';
+      steps.push({ ...base, km, kind: own ? 'car' : 'taxi', text: `${own ? 'Auto' : 'Taxi'} bis ${goal(i)}` });
     } else {
       steps.push({ ...base, kind: ['BUS', 'COACH'].includes(l.mode) ? 'bus' : 'train',
         text: `${l.from} – ${l.to}`, note: l.line || NAMES[l.mode] || 'Zug' });

@@ -34,12 +34,14 @@ function cache(ttl, max = 500) {
     const hit = map.get(key);
     if (hit && hit.until > Date.now()) return hit.value;
     const value = load();
+    clearTimeout(hit?.timer);
     map.delete(key);
-    map.set(key, { value, until: Date.now() + ttl });
-    // Also gone from memory when nobody asks again
-    setTimeout(() => { if (map.get(key)?.value === value) map.delete(key); }, ttl).unref();
-    if (map.size > max) map.delete(map.keys().next().value);
-    value.catch(() => { if (map.get(key)?.value === value) map.delete(key); });
+    const drop = k => { clearTimeout(map.get(k)?.timer); map.delete(k); };
+    // The timer: also gone from memory when nobody asks again
+    const entry = { value, until: Date.now() + ttl, timer: setTimeout(() => { if (map.get(key) === entry) map.delete(key); }, ttl).unref() };
+    map.set(key, entry);
+    if (map.size > max) drop(map.keys().next().value);
+    value.catch(() => { if (map.get(key) === entry) drop(key); });
     return value;
   };
 }
@@ -119,12 +121,18 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
   const roadsUrl = points => query(base.osrm, `/table/v1/driving/${points.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}`,
     { annotations: 'duration,distance' });
   function transitUrl({ from, to, time, arriveBy, drive = false, window = 7200 }) {
-    const street = drive ? 'WALK,CAR_DROPOFF' : 'WALK';
+    // From home the car may go farther than a taxi at the destination. 'atDestination': no car at the end of the station.
+    const end = side => {
+      if (!drive) return ['WALK', 1800];
+      if (drive === 'atDestination') return side === destination ? ['WALK,CAR_DROPOFF', 1800] : ['WALK', 900];
+      return ['WALK,CAR_DROPOFF', drive === side ? 3600 : 1800];
+    };
+    const destination = arriveBy ? 'last' : 'first', [pre, preTime] = end('first'), [post, postTime] = end('last');
     return query(base.transitous, '/api/v6/plan', {
       fromPlace: `${from.lat},${from.lon}`, toPlace: `${to.lat},${to.lon}`,
       time: new Date(time).toISOString(), arriveBy, searchWindow: window,
-      transitModes: TRANSIT, preTransitModes: street, postTransitModes: street,
-      maxPreTransitTime: 1800, maxPostTransitTime: 1800,
+      transitModes: TRANSIT, preTransitModes: pre, postTransitModes: post,
+      maxPreTransitTime: preTime, maxPostTransitTime: postTime,
       detailedLegs: false, language: 'de'
     });
   }
@@ -157,7 +165,8 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
     }));
   }
 
-  // Timetable connections. drive = true also allows a car or taxi to and from the station.
+  // Timetable connections. drive = 'first' or 'last' also allows a car or taxi to and from the station,
+  // and says at which end home is.
   function transit(q) {
     const url = transitUrl(q);
     return transitCache(url.search, () => transitQueue(async () => {
@@ -224,7 +233,7 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
       ask('Adressen', 'Transitous', geocodeUrl('Wien Hauptbahnhof'), 8000, b => count(b, readPlace, 'Treffer')),
       ask('Bahn und Öffis', 'Transitous', transitUrl({ from: vienna, to: linz, time: Math.ceil(now / DAY) * DAY + DAY / 2, arriveBy: true }), 25000,
         b => count(b.itineraries, readItinerary, 'Verbindungen')),
-      ask('Bahn mit Auto zum Bahnhof', 'Transitous', transitUrl({ from: vienna, to: linz, time: Math.ceil(now / DAY) * DAY + DAY / 2, arriveBy: true, drive: true }), 25000,
+      ask('Bahn mit Auto zum Bahnhof', 'Transitous', transitUrl({ from: vienna, to: linz, time: Math.ceil(now / DAY) * DAY + DAY / 2, arriveBy: true, drive: 'first' }), 25000,
         b => count(b.itineraries, readItinerary, 'Verbindungen')),
       roadQueue(() => ask('Autofahrzeiten', 'OSRM', roadsUrl([vienna, linz]), 15000,
         b => (b.durations[0][1] > 0 && b.distances[0][1] > 0) && `Wien – Linz ${Math.round(b.durations[0][1] / 60)} Min.`)),
@@ -253,12 +262,14 @@ export function readPlace(m) {
   return { name, detail, town, country, type: m.type, lat: m.lat, lon: m.lon, tz: isZone(m.tz) ? m.tz : zoneOf(country, m.lon) };
 }
 
+const spot = p => (finite(p?.lat, p?.lon) ? { lat: p.lat, lon: p.lon } : null);
+
 export function readItinerary(it) {
   const legs = (it?.legs ?? []).map(l => ({
     mode: l.mode, start: Date.parse(l.startTime), end: Date.parse(l.endTime),
     from: l.from?.name ?? '', to: l.to?.name ?? '',
     line: l.displayName || l.routeShortName || l.tripShortName || '', cancelled: !!l.cancelled,
-    km: l.distance > 0 ? l.distance / 1000 : null
+    km: l.distance > 0 ? l.distance / 1000 : null, fromAt: spot(l.from), toAt: spot(l.to)
   }));
   const start = Date.parse(it?.startTime), end = Date.parse(it?.endTime);
   if (!legs.length || !(end > start) || legs.some(l => l.cancelled || !(l.end >= l.start))) return null;

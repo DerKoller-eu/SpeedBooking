@@ -119,7 +119,7 @@ const VIENNA = { name: 'Wien', lat: 48.2, lon: 16.37, tz: 'Europe/Vienna' };
 test('short trips do not look for airports', async () => {
   let points;
   const s = source(), roads = s.roads;
-  s.roads = p => { points = p.length; return roads(p); };
+  s.roads = p => { points ??= p.length; return roads(p); };
   const p = await plan({ to: VIENNA }, s);
   assert.equal(points, 2);
   assert.equal(p.hints.length, 0);
@@ -153,17 +153,80 @@ test('steps have names and changing trains is one step', async () => {
     ['WALK', 90, 95, 'Bahnhof B', 'Bahnhof B'], ['HIGHSPEED_RAIL', 98, 180, 'Bahnhof B', 'Bahnhof C', 'ICE 2'], ['CAR_DROPOFF', 180, 190, 'Bahnhof C', ''], ['WALK', 190, 191, '', 'END']]
     .map(([mode, a, b, x, y, line]) => ({ mode, startTime: at(t + a), endTime: at(t + b), from: { name: x }, to: { name: y }, displayName: line }));
   const transit = async q => {
+    if (!q.drive) return [];
     const t = q.arriveBy ? 480 : 960;
     return [readItinerary({ startTime: at(t), endTime: at(t + 191), transfers: 1, legs: legs(t) })];
   };
   const p = await plan({}, source({ transit }));
   const o = p.options.find(x => x.type === 'train');
   checkOption(o);
-  assert.deepEqual(o.out.steps.map(s => s.text), ['Auto oder Taxi bis Bahnhof A', 'Zu Fuß bis Bahnhof A', 'Bahnhof A – Bahnhof B',
+  assert.deepEqual(o.out.steps.map(s => s.text), ['Taxi bis Bahnhof A', 'Zu Fuß bis Bahnhof A', 'Bahnhof A – Bahnhof B',
     'Umsteigen in Bahnhof B', 'Bahnhof B – Bahnhof C', 'Taxi bis Rathausmarkt 1', 'Zu Fuß bis Rathausmarkt 1']);
   assert.equal(o.out.steps[3].min, 8);
   assert.equal(o.back.steps[0].kind, 'taxi');
-  assert.equal(o.back.steps.at(-2).kind, 'car');
+  assert.equal(o.back.steps.at(-2).kind, 'taxi', 'nobody knows where the car would be parked');
+});
+
+// Home in the north, the main line runs through JUNCTION, a feeder bus and a local train lead there
+const HOME = { name: 'Dorf 1', lat: 48.6, lon: 16, tz: 'Europe/Vienna' };
+const GOAL = { name: 'Ziel 1', lat: 47.8, lon: 13, tz: 'Europe/Vienna' };
+const STOPS = { Haltestelle: [48.45, 16], Kleinstadt: [48.42, 16], Knoten: [48.35, 16], Westbahnhof: [48.4, 15.6], Zielbahnhof: [47.82, 13] };
+const T = (day, clock) => Date.parse(`2027-01-${day}T${clock}:00+01:00`);
+const ride = (day, mode, a, b, x, y, line = 'Z 1') => ({ mode, startTime: new Date(T(day, a)).toISOString(), endTime: new Date(T(day, b)).toISOString(),
+  from: { name: x, lat: STOPS[x]?.[0], lon: STOPS[x]?.[1] }, to: { name: y, lat: STOPS[y]?.[0], lon: STOPS[y]?.[1] }, displayName: line });
+const trail = (...legs) => readItinerary({ startTime: legs[0].startTime, endTime: legs.at(-1).endTime, legs });
+const OUT = trail(ride(26, 'CAR_DROPOFF', '06:00', '06:20', 'START', ''), ride(26, 'WALK', '06:20', '06:25', '', 'Haltestelle'),
+  ride(26, 'BUS', '06:25', '06:32', 'Haltestelle', 'Kleinstadt'), ride(26, 'SUBURBAN', '06:36', '06:46', 'Kleinstadt', 'Knoten'),
+  ride(26, 'HIGHSPEED_RAIL', '06:55', '10:00', 'Knoten', 'Zielbahnhof', 'RJ 1'), ride(26, 'WALK', '10:00', '10:10', 'Zielbahnhof', 'END'));
+const BACK = via => trail(ride(26, 'WALK', '16:05', '16:15', 'START', 'Zielbahnhof'), ride(26, 'HIGHSPEED_RAIL', '16:15', '19:20', 'Zielbahnhof', via, 'RJ 2'),
+  ride(26, 'CAR_DROPOFF', '19:20', '19:55', via, 'END'));
+const byTrain = async (answer) => {
+  const asked = [];
+  const p = await planTrip({ from: HOME, to: GOAL, start: '2027-01-26T11:00', end: '2027-01-26T16:00' }, source({
+    // Without a car there is no connection here, so that only the variant with the car is left
+    transit: async q => { if (!q.drive) return []; asked.push(q); return answer(q); }
+  }), airports, {}, NOW);
+  return { o: p.options.find(x => x.type === 'train'), asked };
+};
+
+test('who sits in the car drives on to the main station, in both directions', async () => {
+  const { o, asked } = await byTrain(async q => (q.arriveBy ? [OUT] : [trail(ride(26, 'WALK', '16:05', '16:15', 'START', 'Zielbahnhof'),
+    ride(26, 'HIGHSPEED_RAIL', '16:15', '19:20', 'Zielbahnhof', 'Knoten', 'RJ 2'), ride(26, 'SUBURBAN', '19:30', '19:40', 'Knoten', 'Kleinstadt'), ride(26, 'CAR_DROPOFF', '19:40', '20:00', 'Kleinstadt', 'END'))]));
+  checkOption(o);
+  assert.equal(asked.length, 2);
+  assert.equal(o.title, 'Bahn mit Auto zum Bahnhof');
+  assert.deepEqual(o.out.steps.map(s => s.text), ['Auto bis Knoten', 'Parken und Weg zum Bahnsteig', 'Knoten – Zielbahnhof', 'Zu Fuß bis Ziel 1']);
+  assert.deepEqual(o.back.steps.map(s => s.text), ['Zu Fuß bis Zielbahnhof', 'Zielbahnhof – Knoten', 'Weg zum Auto', 'Auto bis Dorf 1']);
+  assert.ok(o.out.steps[0].km > 0 && o.out.dep > T(26, '06:00'));
+});
+
+test('the own car is picked up where it was parked: one more search for that station', async () => {
+  const { o, asked } = await byTrain(async q => {
+    if (q.drive !== 'atDestination') return q.arriveBy ? [OUT] : [BACK('Westbahnhof')];
+    return q.arriveBy ? [] : [trail(ride(26, 'WALK', '16:20', '16:30', 'START', 'Zielbahnhof'), ride(26, 'HIGHSPEED_RAIL', '16:30', '19:40', 'Zielbahnhof', 'Knoten', 'RJ 3'), ride(26, 'WALK', '19:40', '19:42', 'Knoten', 'END'))];
+  });
+  checkOption(o);
+  assert.equal(o.title, 'Bahn mit Auto zum Bahnhof');
+  assert.equal(o.out.steps[0].text, 'Auto bis Knoten');
+  assert.deepEqual(o.back.steps.map(s => s.text), ['Zu Fuß bis Zielbahnhof', 'Zielbahnhof – Knoten', 'Zu Fuß bis Knoten', 'Weg zum Auto', 'Auto bis Dorf 1']);
+  assert.ok(asked.some(q => q.drive === 'atDestination' && !q.arriveBy && Math.abs(q.to.lat - STOPS.Knoten[0]) < 1e-9));
+});
+
+test('no way back to the parked car: then it is a taxi, never the own car', async () => {
+  const { o } = await byTrain(async q => (q.drive === 'atDestination' ? [] : q.arriveBy ? [OUT] : [BACK('Westbahnhof')]));
+  checkOption(o);
+  assert.equal(o.title, 'Bahn mit Taxi zum Bahnhof');
+  assert.ok([...o.out.steps, ...o.back.steps].every(s => s.kind !== 'car'));
+  assert.equal(o.out.steps[0].text, 'Taxi bis Knoten');
+  assert.equal(o.back.steps.at(-1).text, 'Taxi bis Dorf 1');
+});
+
+test('flights leave from and return to the airport where the car is parked', async () => {
+  const p = await plan({}, source({ flights: direct() }));
+  for (const o of p.options.filter(x => x.type === 'plane')) {
+    const [there, home] = [o.out, o.back].map(w => w.steps.find(s => s.kind === 'plane').text.match(/[A-Z]{3}/g));
+    assert.equal(home[1], there[0]);
+  }
 });
 
 test('unusable answers from services are skipped', () => {
