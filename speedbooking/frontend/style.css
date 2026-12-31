@@ -97,7 +97,7 @@ h2:focus { outline: none; }
 .answer p { color: var(--soft); margin-top: 4px; }
 #progress { padding: 26px 16px 20px; }
 .working { margin-bottom: 14px; color: var(--soft); }
-#result[aria-busy="true"] { opacity: .45; }
+#result[aria-busy="true"] { opacity: .45; pointer-events: none; }
 .working::before {
   content: ''; display: block; height: 10px; margin-bottom: 12px;
   background: repeating-linear-gradient(90deg, var(--ink) 0 34px, transparent 34px 58px); background-size: 58px 10px;

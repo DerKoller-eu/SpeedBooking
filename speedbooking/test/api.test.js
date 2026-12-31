@@ -145,3 +145,28 @@ test('version, options and translations fit together', () => {
   assert.deepEqual(config.match(/^ports:\n((?:  .*\n)+)/m)[1].trim().split('\n'), ['28650/tcp: null']);
   assert.doesNotMatch(config, /^(host_network|privileged|full_access|homeassistant_api|hassio_api|map):/m);
 });
+
+test('a cancelled or abandoned search asks nothing new', async () => {
+  const own = await startServer({ env: services.env, options: { serpapi_key: KEY } }); // a fresh cache and limit
+  const search = 'ab'.repeat(16), asked = p => services.requests.filter(r => r.path.startsWith(p)).length;
+  const send = (path, body, signal) => fetch(`${own.base}/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  const started = async n => { while (asked('/table/') < n) await pause(5); };
+  services.state.slowRoads = 200;
+  try {
+    const running = send('plan', trip({ search }));
+    await started(1);
+    assert.equal((await send('cancel', { search: 'cd'.repeat(16) })).status, 204, 'other names change nothing');
+    assert.equal((await send('cancel', { search })).status, 204);
+    assert.equal((await running).status, 409);
+    const page = new AbortController();
+    const left = send('plan', trip({ to: { ...HAMBURG, lat: 53.6 } }), page.signal).catch(() => {});
+    await started(2);
+    page.abort();
+    await left;
+    await pause(600);
+    assert.equal(asked('/search.json') + asked('/api/v6/plan'), 0);
+    assert.equal((await send('plan', trip({ search }))).status, 200, 'the same search works afterwards');
+    assert.ok(asked('/search.json') > 0);
+  } finally { services.state.slowRoads = 0; await own.stop(); }
+});

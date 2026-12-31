@@ -1,9 +1,9 @@
 # Changelog
 
-## 202612311154
+## 202612311200
 - Bei großer Schrift wird nichts mehr abgeschnitten: „Reisende“ rutscht unter den Schalter „Zeit / Kosten“, Datum und Uhrzeit bleiben ganz lesbar.
 - Die Zeitbalken zeigen Symbole für Auto, Bahn, Flug, Taxi, Fußweg und Warten, sobald ein Abschnitt breit genug ist. Die Legende steht jetzt über den Routen.
-- Neu: „Suche abbrechen“. Scheitert eine Suche oder brichst du sie ab, bleibt das vorige Ergebnis stehen.
+- Neu: „Suche abbrechen“. Danach fragt die App keine Dienste mehr neu ab. Scheitert eine Suche oder brichst du sie ab, bleibt das vorige Ergebnis stehen.
 
 ## 202612231300
 - Mit dem Auto geht es direkt zum passenden Bahnhof. Die App lässt dich nicht mehr unterwegs in Bus oder S-Bahn umsteigen, wenn du gleich weiterfahren kannst.

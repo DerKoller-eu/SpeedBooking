@@ -270,3 +270,29 @@ test('cancelling the first search does not mention an earlier one', async () => 
   await page.locator('#problem:visible').waitFor();
   assert.equal(await page.locator('#problem').textContent(), 'Suche abgebrochen.');
 });
+
+test('cancelling also stops the server', async () => {
+  const own = await startServer({ env: services.env, options: { serpapi_key: 'x' } }); // nothing cached yet
+  const flights = () => services.requests.filter(r => r.path === '/search.json').length, before = flights();
+  services.state.slowRoads = 500;
+  try {
+    const { page } = await open({}, own.base);
+    const cancelled = page.waitForResponse(r => r.url().endsWith('/api/cancel'));
+    await search(page);
+    await page.tap('#cancel');
+    assert.equal((await cancelled).status(), 204);
+    await page.waitForTimeout(1000);
+    assert.equal(flights(), before);
+  } finally { services.state.slowRoads = 0; await own.stop(); }
+});
+
+test('works in browsers without AbortSignal.throwIfAborted', async () => {
+  const { page, errors } = await open();
+  await page.addInitScript(() => { delete AbortSignal.prototype.throwIfAborted; });
+  await page.goto(second.base);
+  await search(page);
+  await page.locator('.option').first().waitFor();
+  assert.equal(await page.evaluate(() => 'throwIfAborted' in AbortSignal.prototype), false);
+  assert.equal(await page.locator('#problem').isVisible(), false);
+  assert.deepEqual(errors.filter(e => !/404/.test(e)), []);
+});

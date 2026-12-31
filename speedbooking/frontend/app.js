@@ -147,11 +147,16 @@ $('trip').addEventListener('submit', async e => {
   document.activeElement?.blur();
   searching = new AbortController();
   const { signal } = searching;
+  // Random, so that only this page can cancel the search. randomUUID would need HTTPS.
+  trip.search = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+  signal.addEventListener('abort', () => {
+    fetch('./api/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ search: trip.search }) }).catch(() => {});
+  });
   busy(true);
   $('progress').scrollIntoView({ block: 'nearest', behavior });
   try {
     const answer = await api('plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip), signal });
-    signal.throwIfAborted(); // cancelled while the answer was being read
+    if (signal.aborted) throw new Error(); // cancelled while the answer was being read
     busy(false);
     remember(trip.from, trip.to);
     store.set('last', { from: trip.from, to: trip.to });

@@ -12,6 +12,11 @@ export class SourceError extends Error {
   }
 }
 
+// Nobody waits for the answer any more. Without a source, so the planner stops instead of working around it.
+export class CancelledError extends Error {
+  constructor() { super('Search cancelled'); }
+}
+
 // Runs at most `parallel` jobs at once and starts them at least `gap` ms apart
 function queue(parallel, gap = 0) {
   let running = 0, last = 0;
@@ -19,29 +24,31 @@ function queue(parallel, gap = 0) {
   const next = () => {
     if (running >= parallel || !waiting.length) return;
     running++;
-    const { job, resolve, reject } = waiting.shift();
+    const { job, wanted, resolve, reject } = waiting.shift();
     const at = Math.max(Date.now(), last + gap);
     last = at;
-    setTimeout(() => job().then(resolve, reject).finally(() => { running--; next(); }), at - Date.now());
+    // Checked at the last moment: jobs can wait here for a while
+    setTimeout(() => (wanted() ? job() : Promise.reject(new CancelledError())).then(resolve, reject).finally(() => { running--; next(); }), at - Date.now());
   };
-  return job => new Promise((resolve, reject) => { waiting.push({ job, resolve, reject }); next(); });
+  return (job, wanted = () => true) => new Promise((resolve, reject) => { waiting.push({ job, wanted, resolve, reject }); next(); });
 }
 
-// Remembers answers for a while; identical requests in flight are shared
+// Remembers answers for a while; identical requests in flight are shared.
+// `load` gets a function that tells whether anybody still wants the answer: one search may be cancelled while another waits for the same.
 function cache(ttl, max = 500) {
   const map = new Map();
-  return (key, load) => {
+  return (key, load, signal) => {
     const hit = map.get(key);
-    if (hit && hit.until > Date.now()) return hit.value;
-    const value = load();
+    if (hit && hit.until > Date.now()) { hit.signals?.push(signal); return hit.value; }
+    const signals = [signal], value = load(() => signals.some(s => !s?.aborted));
     clearTimeout(hit?.timer);
     map.delete(key);
     const drop = k => { clearTimeout(map.get(k)?.timer); map.delete(k); };
     // The timer: also gone from memory when nobody asks again
-    const entry = { value, until: Date.now() + ttl, timer: setTimeout(() => { if (map.get(key) === entry) map.delete(key); }, ttl).unref() };
+    const entry = { value, signals, until: Date.now() + ttl, timer: setTimeout(() => { if (map.get(key) === entry) map.delete(key); }, ttl).unref() };
     map.set(key, entry);
     if (map.size > max) drop(map.keys().next().value);
-    value.catch(() => { if (map.get(key) === entry) drop(key); });
+    value.catch(() => { if (map.get(key) === entry) drop(key); }).finally(() => { entry.signals = null; });
     return value;
   };
 }
@@ -153,32 +160,32 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
   }
 
   // Driving times between all points: [i][j] -> { min, km } or null if there is no road
-  function roads(points) {
+  function roads(points, signal) {
     const url = roadsUrl(points);
-    return roadCache(url.pathname, () => roadQueue(async () => {
+    return roadCache(url.pathname, wanted => roadQueue(async () => {
       const r = await get('OSRM', url, 15000);
       if (r.body?.code !== 'Ok') throw new SourceError('OSRM', `meldet Fehler ${r.status}`, r.status);
       return read('OSRM', () => points.map((_, i) => points.map((_, j) => {
         const s = r.body.durations[i][j], m = r.body.distances[i][j];
         return Number.isFinite(s) && Number.isFinite(m) ? { min: Math.round(s / 60), km: Math.round(m / 1000) } : null;
       })));
-    }));
+    }, wanted), signal);
   }
 
   // Timetable connections. drive = 'first' or 'last' also allows a car or taxi to and from the station,
   // and says at which end home is.
-  function transit(q) {
+  function transit(q, signal) {
     const url = transitUrl(q);
-    return transitCache(url.search, () => transitQueue(async () => {
+    return transitCache(url.search, wanted => transitQueue(async () => {
       countTransit();
       const r = await get('Transitous', url, 25000);
       if (!r.ok) throw new SourceError('Transitous', `meldet Fehler ${r.status}`, r.status);
       return read('Transitous', () => (r.body?.itineraries ?? []).map(readItinerary).filter(Boolean));
-    }));
+    }, wanted), signal);
   }
 
   // One search at SerpApi. Flights and hotels share the daily limit. No results = null.
-  const serp = params => serpQueue(async () => {
+  const serp = (params, wanted) => serpQueue(async () => {
     countSerp();
     const r = await get('SerpApi', query(base.serpapi, '/search.json', { currency: 'EUR', hl: 'de', gl: 'at', ...params, api_key: serpapiKey }), 40000);
     const error = r.body?.error;
@@ -187,15 +194,15 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
     if (r.status === 429) throw new SourceError('SerpApi', 'hat für diesen Monat keine freien Suchen mehr', 429);
     if (!r.ok || error) throw new SourceError('SerpApi', `meldet Fehler ${r.status}`, r.status);
     return r.body;
-  });
+  }, wanted);
 
   // One-way flights on one day between any of the given airports. date is local to the departure airport.
-  function flights(fromCodes, toCodes, date) {
+  function flights(fromCodes, toCodes, date, signal) {
     const from = [...fromCodes].sort().join(','), to = [...toCodes].sort().join(',');
-    return flightCache(`${from}|${to}|${date}`, async () => {
-      const body = await serp({ engine: 'google_flights', type: 2, departure_id: from, arrival_id: to, outbound_date: date, stops: 2, sort_by: 5 });
+    return flightCache(`${from}|${to}|${date}`, async wanted => {
+      const body = await serp({ engine: 'google_flights', type: 2, departure_id: from, arrival_id: to, outbound_date: date, stops: 2, sort_by: 5 }, wanted);
       return read('SerpApi', () => [...(body?.best_flights ?? []), ...(body?.other_flights ?? [])].map(readFlight).filter(Boolean));
-    });
+    }, signal);
   }
 
   // Hotels in a town for one person, cheapest first. Only the town goes out, never the address.
@@ -245,7 +252,13 @@ export function createSources({ version = 'dev', serpapiKey = '', urls = {}, per
     ]);
   }
 
-  return { geocode, roads, transit, flights: serpapiKey ? flights : null, hotels: serpapiKey ? hotels : null, check };
+  // The same services for one search. Once `signal` is aborted, nothing new is asked.
+  const forSearch = signal => {
+    const guard = ask => (...args) => { if (signal.aborted) throw new CancelledError(); return ask(...args, signal); };
+    return { ...all, roads: guard(roads), transit: guard(transit), flights: all.flights && guard(flights) };
+  };
+  const all = { geocode, roads, transit, flights: serpapiKey ? flights : null, hotels: serpapiKey ? hotels : null, check, forSearch };
+  return all;
 }
 
 const finite = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
