@@ -14,7 +14,7 @@ Ohne Schlüssel zeigt die App unter der Rangliste nur, welche Flugstrecken sich 
 2. In Home Assistant: Einstellungen → Apps → SpeedBooking → Konfiguration → SerpApi-Schlüssel.
 3. Speichern und die App neu starten.
 
-Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen, das erste Umschalten auf Kosten bei einer Übernachtung eine weitere. Zurückschalten und mehr Reisende verbrauchen nichts. Gleiche Suchen innerhalb von sechs Stunden kosten nichts.
+Eine Suche mit Flügen verbraucht meist zwei bis vier Abfragen, das erste Umschalten auf Kosten bei einer Übernachtung eine weitere. Zurückschalten und mehr Reisende verbrauchen nichts. Gleiche Suchen innerhalb von sechs Stunden kosten nichts. „Suche abbrechen“ beendet nur das Warten, schon gestartete Abfragen zählen trotzdem.
 
 ## Zugriff von außen
 

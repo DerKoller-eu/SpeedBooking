@@ -8,13 +8,14 @@ import { startServer, startServices, trip } from './helpers.js';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const PASSWORD = 'nur-fuer-den-test-1';
-let services, app, browser;
+let services, app, second, browser;
 before(async () => {
   services = await startServices();
   app = await startServer({ env: services.env, options: { serpapi_key: 'x', external_password: PASSWORD } });
+  second = await startServer({ env: services.env, options: { serpapi_key: 'x' } }); // each allows only six searches a minute
   browser = await chromium.launch();
 });
-after(async () => { await browser?.close(); await app?.stop(); await services?.stop(); });
+after(async () => { await browser?.close(); await app?.stop(); await second?.stop(); await services?.stop(); });
 
 async function open(options = {}, url = app.base) {
   const context = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, locale: 'de-AT', timezoneId: 'Europe/Vienna', ...options });
@@ -190,4 +191,82 @@ test('dark mode and small screens', async () => {
   assert.ok(await noOverflow(page));
   await shot('5-dunkel');
   assert.deepEqual(errors, []);
+});
+
+const search = async page => {
+  await pick(page, 'from', 'haupt');
+  await pick(page, 'to', 'rathaus');
+  await page.fill('#start', trip().start);
+  await page.fill('#end', trip().end);
+  await page.tap('#go');
+};
+
+test('large text: switch, travellers and dates are not cut off', async () => {
+  const { page, shot } = await open({}, second.base);
+  await search(page);
+  await page.tap('#by-cost');
+  await page.locator('#people').waitFor();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const size of [17, 23, 28, 34, 40]) {
+      await page.evaluate(px => { document.documentElement.style.fontSize = `${px}px`; }, size);
+      const cut = await page.evaluate(() => [...document.querySelectorAll('.switch, .travellers, .times input')]
+        .filter(e => e.scrollWidth > e.clientWidth).map(e => e.id || e.className));
+      assert.deepEqual(cut, [], `${width} px wide, ${size} px text`);
+      // innerWidth grows with content that is too wide, the chosen width does not
+      const wide = await page.evaluate(w => [...document.querySelectorAll('body *')].filter(e => e.checkVisibility() && e.getBoundingClientRect().right > w + .5).map(e => `${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}`), width);
+      assert.deepEqual(wide, [], `${width} px wide, ${size} px text`);
+    }
+    await shot(`11-grosse-schrift-${width}`);
+  }
+});
+
+test('bars are readable without colours', async () => {
+  const { page } = await open({}, second.base);
+  await search(page);
+  await page.locator('.option').first().waitFor();
+  const { missing, shown } = await page.evaluate(() => {
+    const bars = [...document.querySelectorAll('.band i')].map(i => ({ wide: i.clientWidth >= 22, icon: i.querySelector('svg').getBoundingClientRect().width > 0 }));
+    return { missing: bars.filter(b => b.wide !== b.icon).length, shown: bars.filter(b => b.icon).length };
+  });
+  assert.equal(missing, 0);
+  assert.ok(shown >= 6);
+  assert.equal(await page.locator('.legend svg').count(), await page.locator('.legend span').count());
+  assert.ok(await page.evaluate(() => document.querySelector('.legend').getBoundingClientRect().bottom <= document.querySelector('.option').getBoundingClientRect().top), 'legend comes first');
+});
+
+test('a failed or cancelled search keeps the last result', async () => {
+  const { page, shot } = await open({}, second.base);
+  await search(page);
+  await page.locator('.option').first().waitFor();
+  const before = await page.locator('#result').textContent();
+  await page.route('**/api/plan', r => r.abort());
+  await page.tap('#go');
+  await page.locator('#problem', { hasText: /nicht erreichbar.*vorigen Suche/ }).waitFor();
+  assert.equal(await page.locator('#result').textContent(), before);
+  await page.unroute('**/api/plan');
+  await page.route('**/api/plan', () => {}); // never answers
+  await page.tap('#go');
+  await page.locator('#cancel').waitFor();
+  assert.equal(await page.evaluate(() => document.getElementById('result').inert), true);
+  await shot('12-suche-laeuft');
+  await page.tap('#cancel');
+  await page.locator('#problem', { hasText: /abgebrochen.*vorigen Suche/ }).waitFor();
+  assert.equal(await page.locator('#progress').isVisible(), false);
+  assert.equal(await page.locator('#result').textContent(), before);
+  await page.unroute('**/api/plan');
+  await page.tap('#by-cost'); // usable again
+  await page.locator('#people').waitFor();
+  await page.tap('#go');
+  await page.waitForFunction(() => document.querySelector('#by-time')?.getAttribute('aria-pressed') === 'true');
+  assert.equal(await page.locator('#problem').isVisible(), false);
+});
+
+test('cancelling the first search does not mention an earlier one', async () => {
+  const { page } = await open({}, second.base);
+  await page.route('**/api/plan', () => {});
+  await search(page);
+  await page.tap('#cancel');
+  await page.locator('#problem:visible').waitFor();
+  assert.equal(await page.locator('#problem').textContent(), 'Suche abgebrochen.');
 });

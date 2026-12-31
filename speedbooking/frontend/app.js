@@ -123,6 +123,16 @@ const problem = (text, field) => {
   for (const id of ['from', 'to']) $(id).setAttribute('aria-invalid', String(id === field));
 };
 
+let searching = null;
+// While searching, the last result stays visible but cannot be used
+function busy(on) {
+  $('go').disabled = on;
+  $('progress').hidden = !on;
+  $('progress').querySelector('p').textContent = on ? 'Straßen, Fahrpläne und Flüge werden verglichen. Das kann bis zu einer Minute dauern.' : '';
+  $('result').inert = on;
+  $('result').setAttribute('aria-busy', String(on));
+}
+
 $('trip').addEventListener('submit', async e => {
   e.preventDefault();
   problem();
@@ -135,25 +145,28 @@ $('trip').addEventListener('submit', async e => {
   const trip = { from: chosen.from, to: chosen.to, start: $('start').value, end: $('end').value };
   const result = $('result');
   document.activeElement?.blur();
-  $('go').disabled = true;
-  result.setAttribute('aria-busy', 'true');
-  result.replaceChildren(el('p', { class: 'working', role: 'status' }, 'Straßen, Fahrpläne und Flüge werden verglichen. Das kann bis zu einer Minute dauern.'));
-  result.scrollIntoView({ block: 'nearest', behavior });
+  searching = new AbortController();
+  const { signal } = searching;
+  busy(true);
+  $('progress').scrollIntoView({ block: 'nearest', behavior });
   try {
-    const answer = await api('plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip) });
+    const answer = await api('plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip), signal });
+    signal.throwIfAborted(); // cancelled while the answer was being read
+    busy(false);
     remember(trip.from, trip.to);
     store.set('last', { from: trip.from, to: trip.to });
     render(answer);
     result.querySelector('h2').focus({ preventScroll: true }); // so that screen readers continue here
     result.scrollIntoView({ block: 'start', behavior });
   } catch (err) {
-    result.replaceChildren();
-    problem(err.message);
-  } finally {
-    $('go').disabled = false;
-    result.setAttribute('aria-busy', 'false');
+    busy(false);
+    // The last result stays, but it must not look like the answer to this search
+    problem([signal.aborted ? 'Suche abgebrochen.' : err.message, plan && 'Unten steht noch das Ergebnis der vorigen Suche.'].filter(Boolean).join(' '));
+    if (signal.aborted) $('go').focus({ preventScroll: true }); // the cancel button is gone
+    $('problem').scrollIntoView({ block: 'nearest', behavior });
   }
 });
+$('cancel').addEventListener('click', () => searching?.abort());
 
 // ---------- Results ----------
 const duration = min => {
@@ -164,6 +177,25 @@ const duration = min => {
 const brief = min => (min < 60 ? `${min} Min.` : `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')} Std.`);
 const clock = (ms, tz) => new Date(ms).toLocaleTimeString('de-AT', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
 const day = (ms, tz) => new Date(ms).toLocaleDateString('de-AT', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).replace(/^(\S+?)\.?, /, '$1 ');
+// Drawn for this app, 24 x 24. Buses share the sign of trains and rental cars that of cars, as in the legend.
+const ICONS = {
+  car: 'M2 17v-5l3.2-1.2L8 5.5h8l3.4 5.2L22 12v5h-2.2a2.6 2.6 0 0 1-5 0H9.2a2.6 2.6 0 0 1-5 0zM9.3 7.5 7.8 11h3.5V7.5zM13 7.5V11h4.3L15 7.5z',
+  train: 'M7 2h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3zM6.5 5.5V11h11V5.5zM7 13.2v2.3h2.6v-2.3zM14.4 13.2v2.3H17v-2.3zM7 19.3h3L8 22.5H5zM14 19.3h3l2 3.2h-3z',
+  plane: 'M22 12c0 1-1 1.7-2.5 1.7H15L9.8 22H7.6l2.6-8.3H5.8L4 16.2H2.2L3.4 12 2.2 7.8H4l1.8 2.5h4.4L7.6 2h2.2L15 10.3h4.5C21 10.3 22 11 22 12z',
+  taxi: 'M9 2h6v3H9zM2 19v-5l3.2-1.2L8 7h8l3.4 5.7L22 14v5h-2.2a2.6 2.6 0 0 1-5 0H9.2a2.6 2.6 0 0 1-5 0zM9.3 9 7.8 13h3.5V9zM13 9v4h4.3L15 9z',
+  walk: 'M13 1.5a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zM10.5 7h3.2l1.8 3.2 3.5 1.3-.8 2-4.3-1.5-.6-.9-.6 3.2 3 3.2 1 5H14.5l-.9-4-3.4-3.3L9.3 19 5.8 22.5 4.2 21l3-3.2L9 9.8l-2 1.2v3H5V9.8z',
+  wait: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zM10.8 6v6.7l4.7 3 1.3-2-3.6-2.3V6z'
+};
+const looks = kind => ({ bus: 'train', rental: 'car' })[kind] ?? kind;
+function icon(kind) {
+  const [svg, shape] = ['svg', 'path'].map(tag => document.createElementNS('http://www.w3.org/2000/svg', tag));
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  shape.setAttribute('d', ICONS[looks(kind)]);
+  shape.setAttribute('fill-rule', 'evenodd');
+  svg.append(shape);
+  return svg;
+}
 const LEGEND = [['car', 'Auto'], ['train', 'Bahn, Bus'], ['plane', 'Flug'], ['taxi', 'Taxi'], ['walk', 'Zu Fuß'], ['wait', 'Warten, Umsteigen']];
 
 const euro = v => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v);
@@ -192,9 +224,9 @@ function render(next) {
       el('h2', { tabindex: -1 }, headline),
       el('p', {}, byCost ? `Ausgaben hin und zurück${n > 1 ? ` für ${n} Reisende` : ''}.`
         : 'Zeit von Tür zu Tür, hin und zurück. Uhrzeiten gelten am jeweiligen Ort.')), controls(byCost));
+    const used = new Set(options.flatMap(o => [...o.out.steps, ...o.back.steps, (o.out.wait || o.back.wait) && { kind: 'wait' }].filter(Boolean).map(s => looks(s.kind))));
+    out.push(el('div', { class: 'legend' }, LEGEND.filter(([k]) => used.has(k)).map(([k, t]) => el('span', {}, el('i', { class: k }, icon(k)), t))));
     out.push(...options.map((o, i) => option(o, i === 0, scale, zones, byCost)));
-    const used = new Set(options.flatMap(o => [...o.out.steps, ...o.back.steps].map(s => ({ bus: 'train', rental: 'car' })[s.kind] ?? s.kind)));
-    out.push(el('div', { class: 'legend' }, LEGEND.filter(([k]) => used.has(k)).map(([k, t]) => el('span', {}, el('i', { class: k }), t))));
     if (hotel) out.push(el('section', { class: 'block', id: 'hotel' }, el('h3', {}, 'Hotel'), hotelText(hotel, zones.to).map(t => el('p', {}, t))));
   } else {
     out.push(el('div', { class: 'answer' }, el('h2', { tabindex: -1 }, 'Keine Route gefunden')));
@@ -236,7 +268,7 @@ function controls(byCost) {
     el('div', { class: 'switch', role: 'group', 'aria-label': 'Sortieren nach' },
       el('button', { type: 'button', id: 'by-time', 'aria-pressed': String(!byCost), onclick: () => { view.by = 'time'; render(); $('by-time').focus({ preventScroll: true }); } }, 'Zeit'),
       el('button', { type: 'button', id: 'by-cost', 'aria-pressed': String(byCost), onclick: showCosts }, 'Kosten')),
-    byCost ? [el('label', { for: 'people' }, 'Reisende'), people] : el('p', { id: 'costs-message', role: 'status' }));
+    byCost ? el('div', { class: 'travellers' }, el('label', { for: 'people' }, 'Reisende'), people) : el('p', { id: 'costs-message', role: 'status' }));
 }
 
 function hotelText(h, tz) {
@@ -285,7 +317,7 @@ function way(name, w, dir, scale, tzStart, tzEnd) {
   if (w.wait) (dir === 'out' ? parts.push(['wait', w.wait]) : parts.unshift(['wait', w.wait]));
   const total = w.min + w.wait;
   const band = el('div', { class: 'band', 'aria-hidden': 'true' }, parts.filter(p => p[1] > 0).map(([kind, min]) => {
-    const i = el('i', { class: kind });
+    const i = el('i', { class: kind }, icon(kind)); // CSS hides the icon where it does not fit
     i.style.flexGrow = min;
     return i;
   }));
