@@ -55,7 +55,7 @@ button { cursor: pointer; }
   color-scheme: light; text-align: left;
 }
 /* As a block, iOS would put the date at the top of the field */
-.field input[type="datetime-local"] { display: flex; align-items: center; }
+.field input[type="datetime-local"] { display: flex; align-items: center; font-size: min(1rem, 5.4vw); /* date and time stay on one line */ }
 .field input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .field input::placeholder { color: #69717b; opacity: 1; }
 .place input { padding-right: 58px; text-overflow: ellipsis; }
@@ -64,8 +64,8 @@ button { cursor: pointer; }
   width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--on-sign); color: var(--sign);
   display: grid; place-items: center;
 }
-.times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-@media (max-width: 440px) { .times { grid-template-columns: 1fr; } }
+/* Side by side only while date and time fit, which depends on the text size */
+.times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr)); gap: 10px; }
 #go {
   width: 100%; min-height: 52px; margin-top: 16px; border: 0; border-radius: 6px;
   background: var(--on-sign); color: #fff; font-weight: 700; font-size: 1.118rem;
@@ -95,7 +95,9 @@ main { padding: 0 16px; }
 .answer h2 { font-size: 1.529rem; line-height: 1.15; font-weight: 700; }
 h2:focus { outline: none; }
 .answer p { color: var(--soft); margin-top: 4px; }
-.working { padding: 26px 0; color: var(--soft); }
+#progress { padding: 26px 16px 20px; }
+.working { margin-bottom: 14px; color: var(--soft); }
+#result[aria-busy="true"] { opacity: .45; pointer-events: none; }
 .working::before {
   content: ''; display: block; height: 10px; margin-bottom: 12px;
   background: repeating-linear-gradient(90deg, var(--ink) 0 34px, transparent 34px 58px); background-size: 58px 10px;
@@ -106,17 +108,22 @@ h2:focus { outline: none; }
 
 .option { background: var(--sheet); border-top: 1px solid var(--line); margin: 0 -16px; padding: 14px 16px; }
 .option:last-of-type { border-bottom: 1px solid var(--line); }
+/* The value on the right moves to its own line when large text leaves no room */
+.head, .second, .way p { flex-wrap: wrap; }
+.head h3, .second span:first-child, .way p span:first-child { flex: 1 1 40%; min-width: min-content; }
 .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .head h3 { font-size: 1.176rem; line-height: 1.2; font-weight: 700; }
 .head strong { font-size: 1.176rem; font-weight: 700; white-space: nowrap; }
 .first .head h3, .first .head strong { font-size: 1.471rem; }
 .second { display: flex; justify-content: space-between; gap: 12px; color: var(--soft); }
 .second span:last-child { white-space: nowrap; }
-.controls { display: flex; align-items: center; gap: 10px; padding-bottom: 14px; }
-.controls label { margin-left: auto; }
-#costs-message { flex: 1; color: var(--soft); }
+/* Large text: the travellers move below the switch, nothing is cut off */
+.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 14px; }
+.travellers { display: flex; align-items: center; gap: 10px; }
+#costs-message { flex: 1 1 8rem; color: var(--soft); }
+#costs-message:empty { flex-basis: 0; }
 .switch [aria-disabled="true"] { opacity: .6; }
-.switch { display: flex; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
+.switch { display: flex; flex: none; max-width: 100%; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
 .switch button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; }
 .switch button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 700; }
 .switch :focus-visible { outline-offset: -5px; }
@@ -125,11 +132,15 @@ h2:focus { outline: none; }
 .way { margin-top: 12px; }
 .way p { display: flex; justify-content: space-between; gap: 12px; }
 .way p span:last-child { color: var(--soft); white-space: nowrap; }
-.band { display: flex; gap: 2px; height: 14px; margin-top: 5px; }
-.first .band { height: 20px; }
-.band i { min-width: 2px; }
-.band i:first-child { border-radius: 3px 0 0 3px; }
-.band i:last-child { border-radius: 0 3px 3px 0; }
+.band { display: flex; gap: 2px; height: 20px; margin-top: 5px; }
+.first .band { height: 26px; }
+.band i { min-width: 2px; container-type: inline-size; display: grid; place-items: center; overflow: hidden; }
+.band svg { display: none; width: 16px; height: 16px; }
+.first .band svg { width: 20px; height: 20px; }
+@container (min-width: 22px) { .band svg { display: block; } }
+.band svg, .legend svg { fill: var(--sheet); }
+.band i:first-child { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
+.band i:last-child { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
 .car, .rental { background: var(--car); }
 .train, .bus { background: var(--rail); }
 .plane { background: var(--air); }
@@ -155,8 +166,10 @@ details h4 { margin: 10px 0 4px; font-size: 1rem; font-weight: 700; }
 .steps b { color: var(--soft); white-space: nowrap; }
 .also { margin-top: 8px; font-size: 0.882rem; color: var(--soft); }
 
-.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 14px 0 0; font-size: 0.882rem; color: var(--soft); }
-.legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 0 14px; font-size: 0.882rem; color: var(--soft); }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; }
+.legend svg { width: 16px; height: 16px; }
 .block { padding: 20px 0 0; }
 .block h3 { font-size: 1.118rem; font-weight: 700; margin-bottom: 4px; }
 .block p + p, .block ul { margin-top: 6px; }
@@ -169,10 +182,10 @@ footer a { color: inherit; }
 
 /* ---------- Diagnosis ---------- */
 .check { padding: 28px 16px 0; }
-.check button {
+.plain {
   min-height: 44px; padding: 0 16px; border: 2px solid var(--ink); border-radius: 6px; background: transparent; font-weight: 700;
 }
-.check button:disabled { opacity: .6; }
+.plain:disabled { opacity: .6; }
 .check p { margin-top: 10px; color: var(--soft); }
 .check ul { margin-top: 12px; }
 .check li { padding: 8px 0 8px 12px; border-left: 6px solid var(--walk); margin-bottom: 8px; overflow-wrap: anywhere; }

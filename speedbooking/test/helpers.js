@@ -54,7 +54,7 @@ export const fakeHotels = (near = HAMBURG, list = [[89, 2], [118, 3], [164, 4]])
 
 // Stand-in for Transitous, OSRM and SerpApi. Set `fail` to 'transitous', 'osrm' or 'serpapi' to break one.
 export async function startServices() {
-  const requests = [], state = { fail: null, places: null, raw: null, hotels: null };
+  const requests = [], state = { fail: null, places: null, raw: null, hotels: null, slowRoads: 0 }; // slowRoads: milliseconds until OSRM answers
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x'), q = Object.fromEntries(url.searchParams);
     requests.push({ path: url.pathname, query: q, headers: req.headers });
@@ -76,7 +76,7 @@ export async function startServices() {
       if (state.fail === 'osrm') return send(500, { message: 'broken' });
       const p = url.pathname.split('/').pop().split(';').map(s => { const [lon, lat] = s.split(',').map(Number); return { lat, lon }; });
       const m = p.map(a => p.map(b => crow(a, b) * 1300));
-      return send(200, { code: 'Ok', distances: m, durations: m.map(r => r.map(d => d / 25)) });
+      return setTimeout(send, state.slowRoads, 200, { code: 'Ok', distances: m, durations: m.map(r => r.map(d => d / 25)) });
     }
     if (url.pathname === '/account.json') return state.fail === 'serpapi' ? send(401, { error: `Invalid API key ${q.api_key}` }) : send(200, { total_searches_left: 240 });
     if (url.pathname === '/search.json') {

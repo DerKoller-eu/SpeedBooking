@@ -2,7 +2,7 @@
 import test, { after, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createSources, SourceError } from '../backend/sources.js';
+import { createSources, CancelledError, SourceError } from '../backend/sources.js';
 import { isZone } from '../backend/time.js';
 import { GRAZ, HAMBURG, startServices } from './helpers.js';
 
@@ -78,4 +78,20 @@ test('many spellings of a time zone do not pile up', () => {
   }
   assert.ok(isZone('Europe/Berlin'));
   assert.ok(!isZone('Nirgendwo'));
+});
+
+test('cancelling one search does not disturb another that waits for the same answer', async () => {
+  const src = make(), one = new AbortController(), two = new AbortController();
+  const before = services.requests.length;
+  const ask = c => src.forSearch(c.signal).flights(['GRZ'], ['HAM'], '2027-02-02');
+  const [first, second] = [ask(one), ask(two)];
+  one.abort();
+  assert.equal((await second).length, 3);
+  assert.equal((await first).length, 3);
+  assert.equal(services.requests.length, before + 1);
+  assert.throws(() => ask(one), CancelledError);
+  const three = new AbortController(), queued = src.forSearch(three.signal).flights(['GRZ'], ['HAM'], '2027-02-03');
+  three.abort();
+  await assert.rejects(queued, CancelledError);
+  assert.equal(services.requests.length, before + 1, 'cancelled before it was sent');
 });

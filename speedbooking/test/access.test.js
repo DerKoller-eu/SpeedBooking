@@ -43,7 +43,7 @@ test('nothing but the login page is visible without a login', () => run({}, asyn
   for (const p of ['/app.js', '/index.html', '/login.html', '/style.css/', '/%61pp.js', '/STYLE.css']) {
     assert.notEqual((await fetch(app.external + p, { redirect: 'manual' })).status, 200, p);
   }
-  for (const p of ['/api/plan', '/api/check', '/logout']) {
+  for (const p of ['/api/plan', '/api/cancel', '/api/check', '/logout']) {
     const res = await fetch(app.external + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip()) });
     assert.equal(res.status, 401, p);
   }

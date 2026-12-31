@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readConfig, readTrip, InputError } from './input.js';
-import { createSources, SourceError } from './sources.js';
+import { createSources, CancelledError, SourceError } from './sources.js';
 import { planTrip } from './planner.js';
 import { MIN_PASSWORD, createAccess, loadSecret } from './access.js';
 
@@ -64,8 +64,24 @@ app.get('/api/places', limit(120, 60000), async (req, res) => {
   res.json(await src.geocode(text));
 });
 
+// Running searches by the random name the page gave them, so that only that page can cancel them
+const searches = new Map();
+const searchName = v => (typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) ? v : null);
+app.post('/api/cancel', limit(60, 60000), express.json({ limit: '1kb' }), (req, res) => {
+  searches.get(searchName(req.body?.search))?.abort();
+  res.status(204).end();
+});
+
 app.post('/api/plan', limit(6, 60000), express.json({ limit: '10kb' }), async (req, res) => {
-  const { costs, ...plan } = await planTrip(readTrip(req.body), src, airports, planner);
+  const trip = readTrip(req.body), name = searchName(req.body.search), stop = new AbortController();
+  if (name) searches.set(name, stop);
+  // Page closed or cancelled. Home Assistant's proxies may not pass that on, hence also /api/cancel.
+  res.on('close', () => { if (!res.writableEnded) stop.abort(); });
+  let result;
+  try { result = await planTrip(trip, src.forSearch(stop.signal), airports, planner); } finally {
+    if (searches.get(name) === stop) searches.delete(name);
+  }
+  const { costs, ...plan } = result;
   const id = randomUUID();
   plans.set(id, { costs });
   setTimeout(() => plans.delete(id), PLAN_AGE).unref();
@@ -96,6 +112,7 @@ app.use((req, res) => res.status(404).json({ error: 'Nicht gefunden' }));
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof InputError) return res.status(400).json({ error: err.message });
+  if (err instanceof CancelledError) return res.status(409).json({ error: 'Suche abgebrochen.' });
   if (err instanceof SourceError) {
     console.warn(`${err.source}: ${err.message}`);
     return res.status(502).json({ error: `${err.source} ${err.message}. Bitte versuche es später noch einmal.` });
