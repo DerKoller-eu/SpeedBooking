@@ -235,6 +235,25 @@ test('bars are readable without colours', async () => {
   assert.ok(await page.evaluate(() => document.querySelector('.legend').getBoundingClientRect().bottom <= document.querySelector('.option').getBoundingClientRect().top), 'legend comes first');
 });
 
+test('no part of a route looks like the blue of the app, light and dark', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    const { page } = await open({ colorScheme }, second.base);
+    const { header, parts } = await page.evaluate(() => {
+      const colour = e => getComputedStyle(e).backgroundColor;
+      const parts = ['car', 'train', 'plane', 'taxi', 'walk', 'wait'].map(k => {
+        const i = document.createElement('i');
+        i.className = k;
+        document.body.append(i);
+        return colour(i);
+      });
+      return { header: colour(document.querySelector('.sign')), parts };
+    });
+    assert.equal(new Set([header, ...parts]).size, 7, colorScheme);
+    const blueish = parts.map(c => c.match(/\d+/g).map(Number)).filter(([r, g, b]) => b > Math.max(r, g) + 30);
+    assert.deepEqual(blueish, [], colorScheme);
+  }
+});
+
 test('a failed or cancelled search keeps the last result', async () => {
   const { page, shot } = await open({}, second.base);
   await search(page);

@@ -10,7 +10,7 @@ export const MIN_PASSWORD = 12;
 const DAYS = 30, DEVICE_DAYS = 365, MINUTE = 60000;
 const COOKIE = 'speedbooking', DEVICE = 'speedbooking-device';
 // What the login page itself needs; it is in the public repository anyway
-const PUBLIC = new Set(['/style.css', '/fonts/barlow-500.woff2', '/fonts/barlow-700.woff2']);
+const PUBLIC = new Set(['/style.css', '/fonts/inter-latin.woff2', '/fonts/space-grotesk-latin.woff2']);
 
 const sha = s => createHash('sha256').update(s).digest();
 const same = (a, b) => timingSafeEqual(sha(a), sha(b));

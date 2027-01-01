@@ -1,27 +1,37 @@
-/* SpeedBooking: looks like wayfinding signs, because it answers "which way?".
-   Font: Barlow, drawn after highway signs (SIL Open Font License, fonts/OFL-Barlow.txt). */
-@font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url('./fonts/barlow-500.woff2') format('woff2'); }
-@font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url('./fonts/barlow-700.woff2') format('woff2'); }
+/* SpeedBooking: shared design of the app family, rules in CLAUDE.md.
+   Fonts: Space Grotesk and Inter (SIL Open Font License, fonts/OFL-*.txt). */
+@font-face { font-family: Inter; font-weight: 400 600; font-display: swap; src: url('./fonts/inter-latin.woff2') format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-weight: 500 700; font-display: swap; src: url('./fonts/space-grotesk-latin.woff2') format('woff2'); }
 
 :root {
-  --sign: #ffc917;
-  --on-sign: #16181d;
-  --ground: #e9edf0;
+  /* Blue shows where you are: header and links. The main button is filled with the text colour. */
+  --blue: #1554ad;
+  --link: #1554ad;
+  --tint: #e3edfb;
+  --ground: #f3f4f5;
   --sheet: #ffffff;
-  --ink: #16181d;
-  --soft: #545c66;
-  --line: #cfd6dc;
-  --car: #1c5db8;
+  --ink: #17181b;
+  --soft: #5a5e66;
+  --line: #dadce0;
+  --edge: #17181b;
+  /* States, always with a word */
+  --ok: #3f6b2a;
+  --danger: #b00018;
+  /* Parts of a route. The car is grey so that nobody takes it for the blue of the app. */
+  --car: #5a5e66;
   --rail: #c3202f;
-  --air: #16181d;
+  --air: #17181b;
   --taxi: #b07600;
   --walk: #4b8a3f;
-  --wait: #87919b;
+  --wait: #dadce0;
+  --display: 'Space Grotesk', Inter, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #14171b; --sheet: #20252b; --ink: #f1f3f5; --soft: #a9b2bc; --line: #39414a;
-    --car: #5b9bf0; --rail: #f0606c; --air: #f1f3f5; --taxi: #ffc917; --walk: #7cc06d; --wait: #77828e;
+    --link: #9dc3f8; --tint: #122b4d;
+    --ground: #0f1012; --sheet: #1b1d20; --ink: #f2f3f5; --soft: #a3a8b0; --line: #34373c; --edge: #7b8089;
+    --ok: #8fc274; --danger: #ff8a96;
+    --car: #a3a8b0; --rail: #f0606c; --air: #f2f3f5; --taxi: #ffc917; --walk: #7cc06d; --wait: #34373c;
   }
 }
 
@@ -32,57 +42,61 @@ html { font-size: 106.25%; -webkit-text-size-adjust: 100%; -webkit-tap-highlight
 @supports (font: -apple-system-body) { html { font: -apple-system-body; } }
 body {
   margin: 0 auto; max-width: 620px; background: var(--ground); color: var(--ink);
-  font: 500 1rem/1.4 Barlow, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  font: 400 1rem/1.4 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums;
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h1, h2, h3, .head strong { font-family: var(--display); }
 ul, ol { list-style: none; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: 3px solid var(--car); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 
-/* ---------- The sign: input ---------- */
-.sign { background: var(--sign); color: var(--on-sign); padding: 20px 16px; }
-.sign h1 { font-size: 1.765rem; line-height: 1.1; font-weight: 700; margin-bottom: 14px; }
-.sign :focus-visible { outline-color: var(--on-sign); }
+/* ---------- The blue header: input ---------- */
+.sign { background: var(--blue); color: #fff; padding: 20px 16px; border-bottom: 1.5px solid var(--edge); }
+.sign .app { font-weight: 600; margin-bottom: 4px; }
+.sign h1 { font-size: min(2rem, 12vw); line-height: 1.1; font-weight: 700; margin-bottom: 14px; }
+.sign :focus-visible { outline-color: #fff; }
 .route { position: relative; }
 .field { min-width: 0; }
 .place { position: relative; margin-bottom: 10px; }
-.field label { display: block; font-size: 0.882rem; margin-bottom: 2px; }
+.field label { display: block; font-size: 0.882rem; margin-bottom: 4px; font-weight: 600; }
 .field input {
   display: block; width: 100%; min-width: 0; height: 3rem; padding: 0 12px; margin: 0;
-  background: #fff; color: #16181d; border: 2px solid var(--on-sign); border-radius: 6px; -webkit-appearance: none; appearance: none;
+  background: #fff; color: #17181b; border: 1.5px solid #17181b; border-radius: 4px; -webkit-appearance: none; appearance: none;
   color-scheme: light; text-align: left;
 }
 /* As a block, iOS would put the date at the top of the field */
-.field input[type="datetime-local"] { display: flex; align-items: center; font-size: min(1rem, 5.4vw); /* date and time stay on one line */ }
+.field input[type="datetime-local"] { display: flex; align-items: center; padding: 0 8px; font-size: min(1rem, 4.8vw); /* date and time stay on one line */ }
 .field input::-webkit-date-and-time-value { text-align: left; margin: 0; }
-.field input::placeholder { color: #69717b; opacity: 1; }
+.field input::placeholder { color: #5a5e66; opacity: 1; }
 .place input { padding-right: 58px; text-overflow: ellipsis; }
 #swap {
   position: absolute; right: 6px; top: 50%; transform: translateY(-1px); z-index: 1;
-  width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--on-sign); color: var(--sign);
+  width: 44px; height: 44px; border: 0; border-radius: 4px; background: #17181b; color: #fff;
   display: grid; place-items: center;
 }
+.sign #swap:focus-visible { outline-color: var(--blue); } /* lies on the white fields */
 /* Side by side only while date and time fit, which depends on the text size */
 .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr)); gap: 10px; }
 #go {
-  width: 100%; min-height: 52px; margin-top: 16px; border: 0; border-radius: 6px;
-  background: var(--on-sign); color: #fff; font-weight: 700; font-size: 1.118rem;
+  width: 100%; min-height: 52px; margin-top: 16px; border: 1.5px solid #17181b; border-radius: 4px;
+  background: #17181b; color: #fff; font-weight: 600; font-size: 1rem;
 }
 #go:active, #swap:active { opacity: .8; }
+.switch button:active, .plain:active { background: var(--tint); }
 #go:disabled { opacity: .65; cursor: default; }
-.problem { margin-top: 12px; padding: 10px 12px; background: #fff; border-left: 6px solid #c3202f; }
+.problem { margin-top: 12px; padding: 10px 12px; background: #fbe3e6; color: #b00018; border-radius: 4px; font-weight: 600; }
 
 .place ul {
-  position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin-top: 4px; background: #fff; color: #16181d;
-  border-radius: 6px; overflow: hidden auto; max-height: 330px; box-shadow: 0 10px 30px rgb(22 24 29 / .35);
+  position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin-top: 4px; background: #fff; color: #17181b;
+  border: 1.5px solid #17181b; border-radius: 4px; overflow: hidden auto; max-height: 330px; box-shadow: 0 10px 30px rgb(23 24 27 / .35);
 }
 .place li { padding: 9px 12px; min-height: 48px; cursor: pointer; display: flex; flex-direction: column; justify-content: center; }
-.place li + li { border-top: 1px solid #dfe4e8; }
-.place li[aria-selected="true"] { background: #fff0bd; }
-.place li span { font-size: 0.882rem; color: #545c66; }
-.place li.empty { cursor: default; color: #545c66; }
+.place li + li { border-top: 1px solid #dadce0; }
+.place li[aria-selected="true"] { background: #e3edfb; }
+.place li span { font-size: 0.882rem; color: #5a5e66; }
+.place li.empty { cursor: default; color: #5a5e66; }
 
 /* ---------- Login from outside Home Assistant ---------- */
 .login { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; }
@@ -92,7 +106,7 @@ button { cursor: pointer; }
 /* ---------- Results ---------- */
 main { padding: 0 16px; }
 .answer { padding: 22px 0 14px; }
-.answer h2 { font-size: 1.529rem; line-height: 1.15; font-weight: 700; }
+.answer h2 { font-size: min(1.412rem, 12vw); overflow-wrap: anywhere; line-height: 1.15; font-weight: 700; }
 h2:focus { outline: none; }
 .answer p { color: var(--soft); margin-top: 4px; }
 #progress { padding: 26px 16px 20px; }
@@ -106,89 +120,88 @@ h2:focus { outline: none; }
 @keyframes road { to { background-position: -58px 0; } }
 @media (prefers-reduced-motion: reduce) { .working::before { animation: none; } }
 
-.option { background: var(--sheet); border-top: 1px solid var(--line); margin: 0 -16px; padding: 14px 16px; }
-.option:last-of-type { border-bottom: 1px solid var(--line); }
+.option { background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 4px; margin-bottom: 12px; padding: 14px; }
 /* The value on the right moves to its own line when large text leaves no room */
 .head, .second, .way p { flex-wrap: wrap; }
 .head h3, .second span:first-child, .way p span:first-child { flex: 1 1 40%; min-width: min-content; }
 .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .head h3 { font-size: 1.176rem; line-height: 1.2; font-weight: 700; }
-.head strong { font-size: 1.176rem; font-weight: 700; white-space: nowrap; }
-.first .head h3, .first .head strong { font-size: 1.471rem; }
+.head strong { font-size: 1.176rem; font-weight: 700; }
+.first .head h3, .first .head strong { font-size: 1.412rem; }
 .second { display: flex; justify-content: space-between; gap: 12px; color: var(--soft); }
-.second span:last-child { white-space: nowrap; }
 /* Large text: the travellers move below the switch, nothing is cut off */
 .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 14px; }
 .travellers { display: flex; align-items: center; gap: 10px; }
 #costs-message { flex: 1 1 8rem; color: var(--soft); }
 #costs-message:empty { flex-basis: 0; }
 .switch [aria-disabled="true"] { opacity: .6; }
-.switch { display: flex; flex: none; max-width: 100%; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
-.switch button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; }
-.switch button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 700; }
+.switch { display: flex; flex: none; max-width: 100%; border: 1.5px solid var(--edge); border-radius: 4px; overflow: hidden; }
+.switch button { min-height: 44px; padding: 0 16px; border: 0; background: var(--sheet); }
+.switch button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 600; }
 .switch :focus-visible { outline-offset: -5px; }
-.switch button[aria-pressed="true"]:focus-visible { outline-color: var(--sign); }
-#people { min-height: 48px; min-width: 60px; padding: 0 12px; font: inherit; color: var(--ink); background: var(--sheet); border: 2px solid var(--ink); border-radius: 6px; }
+.switch button[aria-pressed="true"]:focus-visible { outline-color: var(--ground); }
+#people { min-height: 48px; min-width: 60px; padding: 0 12px; font: inherit; color: var(--ink); background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 4px; }
 .way { margin-top: 12px; }
 .way p { display: flex; justify-content: space-between; gap: 12px; }
-.way p span:last-child { color: var(--soft); white-space: nowrap; }
-.band { display: flex; gap: 2px; height: 20px; margin-top: 5px; }
-.first .band { height: 26px; }
+.way p span:last-child { color: var(--soft); }
+/* The outline keeps the pale waiting time visible on the card */
+.band { display: flex; gap: 1.5px; height: 24px; margin-top: 5px; background: var(--edge); border: 1.5px solid var(--edge); border-radius: 4px; overflow: hidden; }
+.first .band { height: 30px; }
 .band i { min-width: 2px; container-type: inline-size; display: grid; place-items: center; overflow: hidden; }
 .band svg { display: none; width: 16px; height: 16px; }
 .first .band svg { width: 20px; height: 20px; }
 @container (min-width: 22px) { .band svg { display: block; } }
 .band svg, .legend svg { fill: var(--sheet); }
-.band i:first-child { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
-.band i:last-child { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
+.band .wait svg, .legend .wait svg { fill: var(--ink); }
 .car, .rental { background: var(--car); }
 .train, .bus { background: var(--rail); }
 .plane { background: var(--air); }
 .taxi { background: var(--taxi); }
 .walk { background: var(--walk); }
 .wait { background: var(--wait); }
-.remark { margin-top: 10px; padding-left: 10px; border-left: 4px solid var(--sign); }
+.legend i, .steps .wait { box-shadow: inset 0 0 0 1px var(--edge); }
+.remark { margin-top: 10px; color: var(--soft); }
 
 details { margin-top: 8px; }
 details + details { margin-top: 0; }
 .costs li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
 .costs li div span { display: block; font-size: 0.882rem; color: var(--soft); }
-.costs li b { font-weight: 500; white-space: nowrap; }
-.costs .sum, .costs .sum b { font-weight: 700; }
-summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
+.costs li b { font-weight: 400; white-space: nowrap; }
+.costs .sum, .costs .sum b { font-weight: 600; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; color: var(--link); font-weight: 600; }
 summary::-webkit-details-marker { display: none; }
-details h4 { margin: 10px 0 4px; font-size: 1rem; font-weight: 700; }
+details h4 { margin: 10px 0 4px; font-size: 1rem; font-weight: 600; }
 .steps li { display: grid; grid-template-columns: 2.9rem 6px 1fr auto; gap: 0 10px; }
 .steps li > i { border-radius: 1px; }
 .steps li > div { padding: 4px 0 8px; overflow-wrap: break-word; hyphens: auto; min-width: 0; }
 .steps li > div span { display: block; font-size: 0.882rem; color: var(--soft); }
-.steps time, .steps b { padding-top: 4px; font-weight: 500; }
+.steps time, .steps b { padding-top: 4px; font-weight: 400; }
 .steps b { color: var(--soft); white-space: nowrap; }
 .also { margin-top: 8px; font-size: 0.882rem; color: var(--soft); }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 0 14px; font-size: 0.882rem; color: var(--soft); }
 .legend span { display: flex; align-items: center; gap: 6px; }
-.legend i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; }
+.legend i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 2px; }
 .legend svg { width: 16px; height: 16px; }
 .block { padding: 20px 0 0; }
-.block h3 { font-size: 1.118rem; font-weight: 700; margin-bottom: 4px; }
+.block h3 { font-size: 1.294rem; font-weight: 700; margin-bottom: 4px; }
 .block p + p, .block ul { margin-top: 6px; }
 .block li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 .block li span:last-child { white-space: nowrap; }
 
-footer { padding: 28px 16px 24px; font-size: 0.824rem; color: var(--soft); }
-footer a { color: inherit; }
+footer { padding: 28px 16px 24px; font-size: 0.882rem; color: var(--soft); }
+footer a { color: var(--link); }
 #logout { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; }
 
 /* ---------- Diagnosis ---------- */
 .check { padding: 28px 16px 0; }
 .plain {
-  min-height: 44px; padding: 0 16px; border: 2px solid var(--ink); border-radius: 6px; background: transparent; font-weight: 700;
+  min-height: 44px; padding: 0 16px; border: 1.5px solid var(--edge); border-radius: 4px; background: var(--sheet); font-weight: 600;
 }
 .plain:disabled { opacity: .6; }
 .check p { margin-top: 10px; color: var(--soft); }
 .check ul { margin-top: 12px; }
-.check li { padding: 8px 0 8px 12px; border-left: 6px solid var(--walk); margin-bottom: 8px; overflow-wrap: anywhere; }
-.check li.bad { border-left-color: var(--rail); }
+.check li { padding: 8px 0 8px 12px; border-left: 6px solid var(--ok); margin-bottom: 8px; overflow-wrap: anywhere; }
+.check li.bad { border-left-color: var(--danger); }
 .check li strong, .check li span { display: block; }
 .check li span { color: var(--soft); }

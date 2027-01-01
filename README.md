@@ -73,4 +73,4 @@ Die Lizenz gilt für den Code, **nicht für die Dienste**. Vor einer kommerziell
 - **OSRM bei FOSSGIS** ist ein Gemeinschaftsserver ohne Garantie. Ersatz: eigener OSRM-Server oder ein bezahlter Dienst.
 - **SerpApi** untersagt den Weiterverkauf des Dienstes ohne schriftliche Erlaubnis. Eine kommerzielle Nutzung vorher klären oder einen lizenzierten Flugdatenanbieter verwenden.
 
-Mitgeliefert: Schrift Barlow ([SIL Open Font License](speedbooking/frontend/fonts/OFL-Barlow.txt)), Flughafenliste von OurAirports. Verwendete Bibliothek: Express (MIT).
+Mitgeliefert: Schriften Inter und Space Grotesk (SIL Open Font License, [Inter](speedbooking/frontend/fonts/OFL-Inter.txt), [Space Grotesk](speedbooking/frontend/fonts/OFL-SpaceGrotesk.txt)), Flughafenliste von OurAirports. Verwendete Bibliothek: Express (MIT).

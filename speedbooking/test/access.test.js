@@ -53,6 +53,7 @@ test('nothing but the login page is visible without a login', () => run({}, asyn
   for (const h of ['X-Forwarded-For', 'X-Real-IP', 'CF-Connecting-IP']) assert.equal((await info(app, null, { [h]: '172.30.32.2' })).status, 401);
   for (const h of [{ 'X-Ingress-Path': '/api/hassio_ingress/x' }, { 'X-Remote-User-Id': '1' }]) assert.equal((await info(app, null, h)).status, 401);
   assert.equal((await fetch(`${app.external}/style.css`)).status, 200);
+  for (const font of ['inter-latin', 'space-grotesk-latin']) assert.equal((await fetch(`${app.external}/fonts/${font}.woff2`)).status, 200, font);
 }));
 
 test('login gives a protected cookie that opens the app', () => run({}, async app => {

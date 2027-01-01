@@ -1,5 +1,10 @@
 # Changelog
 
+## 202701011832
+- Neues Aussehen, gemeinsam mit Auto Logbook und Smarthome Ticket: blauer Kopfbereich statt Gelb, jede Route als eigene Karte, neue Schriften, neues Icon.
+- Autostrecken sind grau, Wartezeiten hellgrau. Der Zeitbalken hat eine Kontur, damit auch helle Abschnitte zu sehen sind.
+- Sehr große Schrift: Lange Überschriften und Zeitangaben brechen um und laufen nicht mehr aus der Seite.
+
 ## 202701011747
 - Sicherheit: Nur noch die Cloudflared-App darf sagen, von welcher Adresse ein Besucher kommt. Bisher glaubte SpeedBooking das jeder App in Home Assistant. Verwendest du eine andere Tunnel-App, trage ihren Hostnamen in der neuen Einstellung „Hostname der Tunnel-App“ ein.
 
