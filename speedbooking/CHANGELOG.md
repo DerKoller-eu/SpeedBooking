@@ -1,7 +1,7 @@
 # Changelog
 
 ## 202701011832
-- Neues Aussehen, gemeinsam mit Auto Logbook und Smarthome Ticket: blauer Kopfbereich statt Gelb, jede Route als eigene Karte, neue Schriften, neues Icon.
+- Neues Aussehen: blauer Kopfbereich statt Gelb, jede Route als eigene Karte, neue Schriften, neues Icon.
 - Autostrecken sind grau, Wartezeiten hellgrau. Der Zeitbalken hat eine Kontur, damit auch helle Abschnitte zu sehen sind.
 - Sehr große Schrift: Lange Überschriften und Zeitangaben brechen um und laufen nicht mehr aus der Seite.
 
