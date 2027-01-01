@@ -27,6 +27,32 @@ export function loadSecret(file) {
   return secret;
 }
 
+// Logins that were ended before their time: id -> expiry. Also on disk, so that a restart does not bring them back.
+// Opened while the app still has root rights; the open file stays writable afterwards.
+export function openLogouts(file, now = Date.now) {
+  const ended = new Map();
+  let fd = null;
+  try {
+    for (const line of fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n') : []) {
+      const m = /^(\d{1,16}) ([\w-]{22})$/.exec(line);
+      if (m && Number(m[1]) > now()) ended.set(m[2], Number(m[1]));
+    }
+    // Written anew at every start, without the expired ones
+    fs.writeFileSync(`${file}.tmp`, [...ended].map(([id, until]) => `${until} ${id}\n`).join(''), { mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+    fd = fs.openSync(file, 'a');
+  } catch (err) { console.warn(`Logouts only last until the next restart, they cannot be saved (${err.code})`); }
+  return {
+    has: id => ended.has(id),
+    add(id, until) {
+      for (const [k, t] of ended) if (t < now()) ended.delete(k);
+      ended.set(id, until);
+      if (fd === null) return;
+      try { fs.writeSync(fd, `${until} ${id}\n`); fs.fdatasyncSync(fd); } catch (err) { console.warn(`A logout could not be saved (${err.code})`); }
+    }
+  };
+}
+
 // One client: an IPv4 address or an IPv6 /64, because one line owns a whole /64
 export function clientKey(ip) {
   const v4 = ip.replace(/^::ffff:(?=\d+\.)/i, '');
@@ -63,14 +89,13 @@ export function createBrake({ perClient = 5, overall = 100, window = 15 * MINUTE
   };
 }
 
-export function createAccess({ password, secret, loginPage, tunnelPeers = [], brake = createBrake(), now = Date.now }) {
+export function createAccess({ password, secret, logouts, loginPage, tunnelPeers = [], brake = createBrake(), now = Date.now }) {
   // Part of the key is the password: changing it logs everyone out
   const key = createHmac('sha256', secret).update(password).digest();
   const sign = text => createHmac('sha256', key).update(text).digest('base64url');
-  const loggedOut = new Map(); // id -> expiry
   // Marks a browser that has logged in before. It opens nothing, it only gets its own count of wrong
-  // passwords. Its key leaves out the password, so the mark survives a new one.
-  const deviceKey = createHmac('sha256', secret).update('speedbooking device mark').digest();
+  // passwords. A new password ends the marks too: who only knows the old one must not get extra guesses.
+  const deviceKey = createHmac('sha256', key).update('speedbooking device mark').digest();
   const signDevice = text => createHmac('sha256', deviceKey).update(text).digest('base64url');
   const markDevice = id => {
     const text = `${now() + DEVICE_DAYS * 24 * 60 * MINUTE}.${id}`;
@@ -84,7 +109,7 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
   // The token's id and expiry, or null
   function verify(token) {
     const m = /^(\d{1,16})\.([\w-]{22})\.([\w-]{43})$/.exec(token ?? '');
-    if (!m || !same(m[3], sign(`${m[1]}.${m[2]}`)) || Number(m[1]) < now() || loggedOut.has(m[2])) return null;
+    if (!m || !same(m[3], sign(`${m[1]}.${m[2]}`)) || Number(m[1]) < now() || logouts.has(m[2])) return null;
     return { until: Number(m[1]), id: m[2] };
   }
 
@@ -155,8 +180,7 @@ export function createAccess({ password, secret, loginPage, tunnelPeers = [], br
     const session = verify(cookieOf(req, COOKIE));
     if (session) {
       if (req.method === 'POST' && req.path === '/logout') {
-        for (const [id, until] of loggedOut) if (until < now()) loggedOut.delete(id);
-        loggedOut.set(session.id, session.until);
+        logouts.add(session.id, session.until);
         setCookie(req, res, COOKIE, '', 0);
         return res.status(204).end();
       }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 202701011738
+- Sicherheit: „Abmelden“ gilt jetzt auch nach einem Neustart der App. Vorher hätte eine zuvor kopierte Anmeldung danach wieder funktioniert.
+- Sicherheit: Ein neues Passwort macht auch die Kennzeichen bekannter Browser ungültig. Wer nur das alte Passwort kennt, hat damit keine zusätzlichen Versuche mehr. Nach diesem Update erhält dein Browser sein Kennzeichen bei der nächsten Anmeldung neu, du bleibst angemeldet.
+
 ## 202612311200
 - Bei großer Schrift wird nichts mehr abgeschnitten: „Reisende“ rutscht unter den Schalter „Zeit / Kosten“, Datum und Uhrzeit bleiben ganz lesbar.
 - Die Zeitbalken zeigen Symbole für Auto, Bahn, Flug, Taxi, Fußweg und Warten, sobald ein Abschnitt breit genug ist. Die Legende steht jetzt über den Routen.

@@ -75,3 +75,14 @@ jobs:
           uid=$(docker exec app2 sh -c 'cat /proc/1/task/*/status' | awk '/^Uid/{print $2, $3, $4, $5}' | sort -u)
           test "$uid" = "1000 1000 1000 1000"
           test "$(sudo stat -c '%U %a' data2/session-secret)" = "root 600"
+      - name: A logout survives a restart, although the server no longer runs as root
+        run: |
+          ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' app2; }
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          for who in gone kept; do curl -s -o /dev/null -c "$who" -d password=only-for-this-test "http://$(ip):28650/login"; done
+          test "$(code -b gone -X POST "http://$(ip):28650/logout")" = 204
+          docker restart app2
+          for i in $(seq 1 20); do test "$(code "http://$(ip):28650/api/info")" = 401 && break; sleep 1; done
+          test "$(code -b gone "http://$(ip):28650/api/info")" = 401
+          test "$(code -b kept "http://$(ip):28650/api/info")" = 200
+          test "$(sudo stat -c '%U %a' data2/logged-out)" = "root 600"

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { readConfig, readTrip, InputError } from './input.js';
 import { createSources, CancelledError, SourceError } from './sources.js';
 import { planTrip } from './planner.js';
-import { MIN_PASSWORD, createAccess, loadSecret } from './access.js';
+import { MIN_PASSWORD, createAccess, loadSecret, openLogouts } from './access.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const frontend = path.join(root, 'frontend');
@@ -138,10 +138,12 @@ inside.use(app);
 // Entrance 2, its own port with a password. Without a valid password nothing listens there.
 const outside = entrance();
 if (external === 'on') {
+  const secretFile = process.env.SECRET_FILE ?? '/data/session-secret';
   outside.use((req, res, next) => { res.set('X-Frame-Options', 'DENY'); next(); });
   outside.use(createAccess({
     password,
-    secret: loadSecret(process.env.SECRET_FILE ?? '/data/session-secret'),
+    secret: loadSecret(secretFile),
+    logouts: openLogouts(path.join(path.dirname(secretFile), 'logged-out')),
     loginPage: fs.readFileSync(path.join(frontend, 'login.html'), 'utf8').replaceAll('{{version}}', encodeURIComponent(version)),
     tunnelPeers: (process.env.TUNNEL_PEERS ?? '').split(',').map(s => s.trim()).filter(Boolean)
   }));

@@ -32,7 +32,7 @@ In der Seitenleiste von Home Assistant brauchst du kein Passwort. Zusätzlich ka
 Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant. Nur dann erkennt die App einzelne Besucher und sperrt bei Fehlversuchen nicht alle gemeinsam.
 
 - Nach fünf falschen Passwörtern ist der Anschluss 15 Minuten gesperrt. Wer angemeldet ist, bleibt es. Browser, die schon einmal angemeldet waren, haben eigene fünf Versuche und werden von fremden Fehlversuchen nicht gesperrt.
-- Die Anmeldung gilt 30 Tage je Browser. Ein neues Passwort meldet alle ab, und nur das ist endgültig: „Abmelden“ löscht die Anmeldung im Browser, eine vorher kopierte gilt nach einem Neustart der App wieder.
+- Die Anmeldung gilt 30 Tage je Browser. „Abmelden“ beendet sie in diesem Browser endgültig, auch nach einem Neustart der App. Ein neues Passwort meldet alle ab.
 - Wer angemeldet ist, verbraucht deine SerpApi-Suchen mit. Gib das Passwort nur Leuten, denen du vertraust.
 - Unter „Netzwerk“ brauchst du für den Tunnel nichts einzutragen. Ein Host-Port macht die App zusätzlich im Heimnetz erreichbar, dort aber unverschlüsselt.
 

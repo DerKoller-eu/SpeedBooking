@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { clientKey, createAccess, createBrake } from '../backend/access.js';
+import { clientKey, createAccess, createBrake, openLogouts } from '../backend/access.js';
 import { startServer, startServices, trip } from './helpers.js';
 
 const PASSWORD = 'nur-fuer-den-test-1';
@@ -106,6 +106,55 @@ test('a login survives a restart but not a new password', async () => {
   } finally { fs.rmSync(secretDir, { recursive: true }); }
 });
 
+test('a logout survives a restart', async () => {
+  const secretDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speedbooking-secret-'));
+  try {
+    const [gone, kept] = await run({}, async app => {
+      const a = cookieOf(await login(app, PASSWORD)), b = cookieOf(await login(app, PASSWORD));
+      assert.equal((await fetch(`${app.external}/logout`, { method: 'POST', headers: { Cookie: a } })).status, 204);
+      return [a, b];
+    }, { secretDir });
+    assert.equal(fs.statSync(path.join(secretDir, 'logged-out')).mode & 0o777, 0o600);
+    for (let restart = 1; restart <= 2; restart++) {
+      await run({}, async app => {
+        assert.equal((await info(app, gone)).status, 401, `restart ${restart}`);
+        assert.equal((await info(app, kept)).status, 200);
+      }, { secretDir });
+    }
+  } finally { fs.rmSync(secretDir, { recursive: true }); }
+});
+
+test('the list of logouts drops expired and damaged lines', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'speedbooking-logouts-')), file = path.join(dir, 'logged-out');
+  const [a, b, c] = ['a', 'b', 'c'].map(x => x.repeat(22));
+  try {
+    openLogouts(file, () => 1000).add(a, 2000);
+    openLogouts(file, () => 1000).add(b, 5000);
+    fs.appendFileSync(file, `kaputt\n9000 ${c.slice(5)}`);
+    const later = openLogouts(file, () => 3000);
+    assert.deepEqual([a, b, c].map(later.has), [false, true, false]);
+    assert.equal(fs.readFileSync(file, 'utf8'), `5000 ${b}\n`);
+    const broken = openLogouts(path.join(dir, 'missing', 'x')); // no such folder: still works until the restart
+    broken.add(a, Date.now() + 1000);
+    assert.ok(broken.has(a));
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('marks of known browsers end with a new password', async () => {
+  const secretDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speedbooking-secret-')), next = 'ein-anderes-passwort';
+  const markOf = res => res.headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.startsWith('speedbooking-device='));
+  try {
+    const marks = await run({}, async app => {
+      const list = [];
+      for (let i = 0; i < 8; i++) list.push(markOf(await login(app, PASSWORD)));
+      return list;
+    }, { secretDir });
+    await run({ external_password: next }, async app => {
+      for (const [i, Cookie] of marks.entries()) assert.equal((await login(app, 'falsch', { Cookie })).status, i < 5 ? 401 : 429, `guess ${i + 1}`);
+    }, { secretDir });
+  } finally { fs.rmSync(secretDir, { recursive: true }); }
+});
+
 test('guessing is stopped, also with forged addresses', () => run({}, async app => {
   const inSession = cookieOf(await login(app, PASSWORD));
   for (let i = 0; i < 5; i++) assert.equal((await login(app, `falsch-${i}`, { 'CF-Connecting-IP': `203.0.113.${i}`, 'X-Forwarded-For': `203.0.113.${i}` })).status, 401);
@@ -158,7 +207,7 @@ test('a flood of guesses does not lock out a browser that was logged in before',
 
 test('the mark of a known browser expires on the server', async () => {
   let t = Date.now();
-  const app = express().use(createAccess({ password: PASSWORD, secret: Buffer.alloc(32, 1), loginPage: '{{message}}', brake: createBrake({ overall: 1, now: () => t }), now: () => t }));
+  const app = express().use(createAccess({ password: PASSWORD, secret: Buffer.alloc(32, 1), logouts: { has: () => false }, loginPage: '{{message}}', brake: createBrake({ overall: 1, now: () => t }), now: () => t }));
   const server = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   const send = (password, Cookie) => login({ external: `http://127.0.0.1:${server.address().port}` }, password, Cookie && { Cookie });
   try {
