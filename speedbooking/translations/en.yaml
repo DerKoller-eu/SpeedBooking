@@ -5,6 +5,9 @@ configuration:
   external_password:
     name: Password for external access (optional)
     description: At least 12 characters. Opens port 28650 with a login, for example for a Cloudflare tunnel. Empty = no access outside Home Assistant. The sidebar never needs a password.
+  tunnel_app:
+    name: Host name of the tunnel app (optional)
+    description: Only needed if you do not use the common Cloudflared app for the tunnel. SpeedBooking only believes this app about the address a visitor comes from. Empty = 9074a9fa-cloudflared.
   appointment_buffer:
     name: Buffer before the appointment (minutes)
     description: How long before the start you want to be there.

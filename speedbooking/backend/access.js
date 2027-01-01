@@ -1,6 +1,7 @@
 // Access from outside Home Assistant: a password, a signed cookie and a brake on guessing.
 // Only used on the second port. The Ingress port never gets here, see server.js.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import net from 'node:net';
 import express from 'express';
@@ -53,6 +54,19 @@ export function openLogouts(file, now = Date.now) {
   };
 }
 
+// The addresses of the tunnel app, by its host name in Home Assistant's network. They can change when it
+// restarts, so they are only remembered for a moment. Unknown name = no addresses, then nobody is believed.
+export function createTunnel(host, { lookup = dns.lookup, ttl = 15000, now = Date.now } = {}) {
+  let known = null, until = 0;
+  return () => {
+    if (!known || now() >= until) {
+      until = now() + ttl;
+      known = lookup(host, { all: true }).then(list => list.map(a => a.address), () => []);
+    }
+    return known;
+  };
+}
+
 // One client: an IPv4 address or an IPv6 /64, because one line owns a whole /64
 export function clientKey(ip) {
   const v4 = ip.replace(/^::ffff:(?=\d+\.)/i, '');
@@ -89,7 +103,7 @@ export function createBrake({ perClient = 5, overall = 100, window = 15 * MINUTE
   };
 }
 
-export function createAccess({ password, secret, logouts, loginPage, tunnelPeers = [], brake = createBrake(), now = Date.now }) {
+export function createAccess({ password, secret, logouts, loginPage, appNetwork = [], tunnel = async () => [], brake = createBrake(), now = Date.now }) {
   // Part of the key is the password: changing it logs everyone out
   const key = createHmac('sha256', secret).update(password).digest();
   const sign = text => createHmac('sha256', key).update(text).digest('base64url');
@@ -114,12 +128,13 @@ export function createAccess({ password, secret, logouts, loginPage, tunnelPeers
   }
 
   const peerOf = req => (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-  // Cloudflare names the visitor in a header. Anyone can write that header, so it only counts
-  // from the network in which other Home Assistant apps such as cloudflared live.
-  const viaTunnel = req => tunnelPeers.some(p => peerOf(req) === p || (p.endsWith('.') && peerOf(req).startsWith(p)));
-  function clientOf(req) {
+  const fromApp = req => appNetwork.some(p => peerOf(req) === p || (p.endsWith('.') && peerOf(req).startsWith(p)));
+  // Cloudflare names the visitor in a header. Anyone can write that header, so it only counts from the
+  // tunnel app itself. Any other app would get unlimited names and could lock everybody else out.
+  async function clientOf(req) {
     const peer = peerOf(req), named = req.headers['cf-connecting-ip'];
-    return clientKey(viaTunnel(req) && typeof named === 'string' && net.isIP(named) ? named : peer);
+    const believed = typeof named === 'string' && net.isIP(named) && fromApp(req) && (await tunnel()).includes(peer);
+    return clientKey(believed ? named : peer);
   }
   // Forging this only changes the forger's own cookie
   const isHttps = req => req.headers['x-forwarded-proto'] === 'https';
@@ -142,8 +157,8 @@ export function createAccess({ password, secret, logouts, loginPage, tunnelPeers
   const router = express.Router({ caseSensitive: true, strict: true });
   router.use((req, res, next) => {
     res.set({ 'X-Robots-Tag': 'noindex, nofollow' });
-    // Through the tunnel the password must never travel unencrypted
-    if (viaTunnel(req) && req.headers['x-forwarded-proto'] === 'http') {
+    // Through a tunnel the password must never travel unencrypted. Holds for every app, as it only forbids.
+    if (fromApp(req) && req.headers['x-forwarded-proto'] === 'http') {
       const name = /^[a-z0-9.-]+$/i.test(req.headers.host ?? '') ? req.headers.host : null;
       return name && req.method === 'GET' ? res.redirect(308, `https://${name}/`) : res.status(403).json({ error: 'Nur über HTTPS erreichbar' });
     }
@@ -156,9 +171,11 @@ export function createAccess({ password, secret, logouts, loginPage, tunnelPeers
     next();
   });
 
-  router.post('/login', express.urlencoded({ extended: false, limit: '2kb', parameterLimit: 5 }), (req, res) => {
+  router.post('/login', express.urlencoded({ extended: false, limit: '2kb', parameterLimit: 5 }), async (req, res) => {
     const device = deviceOf(req), known = !!device;
-    const client = known ? `device ${device}` : clientOf(req), minutes = brake.blocked(client, known);
+    const client = known ? `device ${device}` : await clientOf(req);
+    // No await from here on, otherwise parallel guesses would slip through
+    const minutes = brake.blocked(client, known);
     if (minutes) {
       res.set('Retry-After', String(minutes * 60));
       return page(res, 429, `Zu viele Fehlversuche. Versuche es in ${minutes} Min. noch einmal.`);

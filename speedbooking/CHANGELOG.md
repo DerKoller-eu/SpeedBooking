@@ -1,5 +1,8 @@
 # Changelog
 
+## 202701011747
+- Sicherheit: Nur noch die Cloudflared-App darf sagen, von welcher Adresse ein Besucher kommt. Bisher glaubte SpeedBooking das jeder App in Home Assistant. Verwendest du eine andere Tunnel-App, trage ihren Hostnamen in der neuen Einstellung „Hostname der Tunnel-App“ ein.
+
 ## 202701011738
 - Sicherheit: „Abmelden“ gilt jetzt auch nach einem Neustart der App. Vorher hätte eine zuvor kopierte Anmeldung danach wieder funktioniert.
 - Sicherheit: Ein neues Passwort macht auch die Kennzeichen bekannter Browser ungültig. Wer nur das alte Passwort kennt, hat damit keine zusätzlichen Versuche mehr. Nach diesem Update erhält dein Browser sein Kennzeichen bei der nächsten Anmeldung neu, du bleibst angemeldet.

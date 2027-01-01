@@ -7,6 +7,9 @@ const whole = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : un
 const amount = (v, hi) => (Number.isFinite(v) && v >= 0 && v <= hi ? v : undefined);
 const clock = v => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
 
+// Host name of the Cloudflared app for Home Assistant (github.com/homeassistant-apps/app-cloudflared)
+const TUNNEL_APP = '9074a9fa-cloudflared';
+
 export function readConfig(o) {
   const planner = {
     buffer: whole(o.appointment_buffer, 0, 240),
@@ -22,6 +25,7 @@ export function readConfig(o) {
   return {
     serpapiKey: typeof o.serpapi_key === 'string' ? o.serpapi_key.trim() : '',
     password: typeof o.external_password === 'string' ? o.external_password : '',
+    tunnelApp: typeof o.tunnel_app === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(o.tunnel_app.trim()) ? o.tunnel_app.trim() : TUNNEL_APP,
     planner: Object.fromEntries(Object.entries(planner).filter(([, v]) => v !== undefined))
   };
 }

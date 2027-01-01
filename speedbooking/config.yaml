@@ -1,5 +1,5 @@
 name: "SpeedBooking"
-version: "202701011738"
+version: "202701011747"
 slug: "speedbooking"
 description: "Findet die schnellste und die günstigste Route von Tür zu Tür: Auto, Bahn, Flug und die letzte Meile."
 url: "https://github.com/DerKoller-eu/SpeedBooking"
@@ -30,6 +30,7 @@ options:
 schema:
   serpapi_key: "password?"
   external_password: "password?"
+  tunnel_app: "str?"
   appointment_buffer: "int(0,240)"
   airport_checkin: "int(0,300)"
   earliest_departure: "match(^([01][0-9]|2[0-3]):[0-5][0-9]$)"

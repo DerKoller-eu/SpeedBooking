@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { readConfig, readTrip, InputError } from './input.js';
 import { createSources, CancelledError, SourceError } from './sources.js';
 import { planTrip } from './planner.js';
-import { MIN_PASSWORD, createAccess, loadSecret, openLogouts } from './access.js';
+import { MIN_PASSWORD, createAccess, createTunnel, loadSecret, openLogouts } from './access.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const frontend = path.join(root, 'frontend');
@@ -15,7 +15,7 @@ const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const version = fs.readFileSync(path.join(root, 'config.yaml'), 'utf8').match(/^version:\s*["']?([^"'\s]+)/m)?.[1] ?? 'dev';
 const airports = readJson(path.join(root, 'backend/data/airports.json'));
 const optionsFile = process.env.OPTIONS_FILE ?? '/data/options.json';
-const { serpapiKey, planner, password } = readConfig(fs.existsSync(optionsFile) ? readJson(optionsFile) : {});
+const { serpapiKey, planner, password, tunnelApp } = readConfig(fs.existsSync(optionsFile) ? readJson(optionsFile) : {});
 const urls = Object.fromEntries(Object.entries({
   transitous: process.env.TRANSITOUS_URL, osrm: process.env.OSRM_URL, serpapi: process.env.SERPAPI_URL
 }).filter(([, v]) => v));
@@ -138,6 +138,7 @@ inside.use(app);
 // Entrance 2, its own port with a password. Without a valid password nothing listens there.
 const outside = entrance();
 if (external === 'on') {
+  const tunnel = createTunnel(tunnelApp);
   const secretFile = process.env.SECRET_FILE ?? '/data/session-secret';
   outside.use((req, res, next) => { res.set('X-Frame-Options', 'DENY'); next(); });
   outside.use(createAccess({
@@ -145,9 +146,10 @@ if (external === 'on') {
     secret: loadSecret(secretFile),
     logouts: openLogouts(path.join(path.dirname(secretFile), 'logged-out')),
     loginPage: fs.readFileSync(path.join(frontend, 'login.html'), 'utf8').replaceAll('{{version}}', encodeURIComponent(version)),
-    tunnelPeers: (process.env.TUNNEL_PEERS ?? '').split(',').map(s => s.trim()).filter(Boolean)
+    appNetwork: (process.env.APP_NETWORK ?? '').split(',').map(s => s.trim()).filter(Boolean), tunnel
   }));
   outside.use(app);
+  tunnel().then(found => console.log(`Tunnel app ${tunnelApp}: ${found.length ? 'found' : 'not found, all visitors of a tunnel share one limit for wrong passwords'}`));
 } else if (external === 'short') {
   console.warn(`External access stays off: the password needs at least ${MIN_PASSWORD} characters`);
 }

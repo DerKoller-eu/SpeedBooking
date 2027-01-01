@@ -2,10 +2,11 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { clientKey, createAccess, createBrake, openLogouts } from '../backend/access.js';
+import { clientKey, createAccess, createBrake, createTunnel, openLogouts } from '../backend/access.js';
 import { startServer, startServices, trip } from './helpers.js';
 
 const PASSWORD = 'nur-fuer-den-test-1';
@@ -18,6 +19,7 @@ const run = async (options, job, extra = {}) => {
   const app = await startServer({ options: { external_password: PASSWORD, ...options }, ...extra, env: { ...services.env, ...extra.env } });
   try { return await job(app); } finally { await app.stop(); }
 };
+const TUNNEL = { env: { APP_NETWORK: '127.0.0.' } };
 const login = (app, password, headers = {}) => fetch(`${app.external}/login`, {
   method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams({ password })
 });
@@ -165,7 +167,7 @@ test('guessing is stopped, also with forged addresses', () => run({}, async app 
   assert.equal((await app.get('/api/info')).status, 200, 'Home Assistant is not affected');
 }));
 
-test('behind the tunnel every visitor has an own limit and only HTTPS works', () => run({}, async app => {
+test('behind the tunnel every visitor has an own limit and only HTTPS works', () => run({ tunnel_app: 'localhost' }, async app => {
   const from = ip => ({ ...HTTPS, 'CF-Connecting-IP': ip });
   for (let i = 0; i < 5; i++) await login(app, 'falsch', from('203.0.113.1'));
   assert.equal((await login(app, PASSWORD, from('203.0.113.1'))).status, 429);
@@ -173,7 +175,35 @@ test('behind the tunnel every visitor has an own limit and only HTTPS works', ()
   const plain = await fetch(app.external, { redirect: 'manual', headers: { 'X-Forwarded-Proto': 'http' } });
   assert.notEqual(plain.status, 200);
   assert.equal((await login(app, PASSWORD, { 'X-Forwarded-Proto': 'http', 'CF-Connecting-IP': '203.0.113.3' })).status, 403);
-}, { env: { TUNNEL_PEERS: '127.0.0.1' } }));
+}, TUNNEL));
+
+test('other apps in the network are not believed about the address', () => run({ tunnel_app: 'localhost' }, async app => {
+  // 127.0.0.2 stands for another app, localhost for the tunnel
+  const guess = (password, ip) => new Promise((resolve, reject) => {
+    const req = http.request(`${app.external}/login`, { method: 'POST', localAddress: '127.0.0.2', agent: false,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': ip, ...HTTPS } }, res => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject).end(`password=${password}`);
+  });
+  const answers = [];
+  for (let i = 0; i < 110; i++) answers.push(await guess('falsch', `198.51.${i}.1`));
+  assert.deepEqual([answers.filter(s => s === 401).length, answers.filter(s => s === 429).length], [5, 105]);
+  assert.equal((await login(app, PASSWORD, { ...HTTPS, 'CF-Connecting-IP': '203.0.113.9' })).status, 303, 'nobody else is locked out');
+}, TUNNEL));
+
+test('parallel guesses do not slip through', () => run({ tunnel_app: 'localhost' }, async app => {
+  const all = await Promise.all(Array.from({ length: 30 }, () => login(app, 'falsch', { ...HTTPS, 'CF-Connecting-IP': '203.0.113.1' })));
+  assert.equal(all.filter(r => r.status === 401).length, 5);
+}, TUNNEL));
+
+test('the address of the tunnel app: looked up again after a while, unknown = nobody', async () => {
+  let t = 0, asked = 0, answer = async () => [{ address: '172.30.33.5' }];
+  const tunnel = createTunnel('x', { lookup: (...a) => { asked++; return answer(...a); }, ttl: 1000, now: () => t });
+  assert.deepEqual(await Promise.all([tunnel(), tunnel()]), [['172.30.33.5'], ['172.30.33.5']]);
+  assert.equal(asked, 1);
+  t = 1000;
+  answer = async () => { throw new Error('ENOTFOUND'); };
+  assert.deepEqual(await tunnel(), []);
+});
 
 test('other websites cannot send anything', () => run({}, async app => {
   assert.equal((await login(app, PASSWORD, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
@@ -189,7 +219,7 @@ test('odd login requests do not crash', () => run({}, async app => {
   assert.equal((await info(app)).status, 401);
 }));
 
-test('a flood of guesses does not lock out a browser that was logged in before', () => run({}, async app => {
+test('a flood of guesses does not lock out a browser that was logged in before', () => run({ tunnel_app: 'localhost' }, async app => {
   const from = ip => ({ ...HTTPS, 'CF-Connecting-IP': ip });
   const first = await login(app, PASSWORD, from('203.0.113.1'));
   const mark = first.headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.startsWith('__Host-speedbooking-device='));
@@ -203,7 +233,7 @@ test('a flood of guesses does not lock out a browser that was logged in before',
   assert.equal((await login(app, PASSWORD, { ...from('203.0.113.2'), Cookie: mark })).status, 303);
   for (let i = 0; i < 5; i++) await login(app, 'falsch', { ...from(`203.0.113.${i}`), Cookie: mark });
   assert.equal((await login(app, PASSWORD, { ...from('203.0.113.77'), Cookie: mark })).status, 429, 'five guesses per known browser');
-}, { env: { TUNNEL_PEERS: '127.0.0.1' } }));
+}, TUNNEL));
 
 test('the mark of a known browser expires on the server', async () => {
   let t = Date.now();

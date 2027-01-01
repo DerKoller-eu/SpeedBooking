@@ -31,6 +31,8 @@ In der Seitenleiste von Home Assistant brauchst du kein Passwort. Zusätzlich ka
 
 Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant. Nur dann erkennt die App einzelne Besucher und sperrt bei Fehlversuchen nicht alle gemeinsam.
 
+Nutzt du für den Tunnel eine andere App als die übliche Cloudflared-App, trage deren Hostnamen unter **Hostname der Tunnel-App** ein. Ob SpeedBooking sie findet, steht beim Start im Protokoll.
+
 - Nach fünf falschen Passwörtern ist der Anschluss 15 Minuten gesperrt. Wer angemeldet ist, bleibt es. Browser, die schon einmal angemeldet waren, haben eigene fünf Versuche und werden von fremden Fehlversuchen nicht gesperrt.
 - Die Anmeldung gilt 30 Tage je Browser. „Abmelden“ beendet sie in diesem Browser endgültig, auch nach einem Neustart der App. Ein neues Passwort meldet alle ab.
 - Wer angemeldet ist, verbraucht deine SerpApi-Suchen mit. Gib das Passwort nur Leuten, denen du vertraust.
@@ -44,6 +46,7 @@ Verwende als Ziel den Hostnamen der App, nicht die IP-Adresse von Home Assistant
 | Zeit am Flughafen | Vom Eintreffen im Terminal bis zum Abflug | 90 Minuten |
 | Früheste Abfahrt | Müsstest du früher los, reist du am Vortag an | 05:00 |
 | Passwort für Zugriff von außen | Öffnet Port 28650 mit Anmeldung, siehe oben | leer |
+| Hostname der Tunnel-App | Nur dieser App glaubt SpeedBooking die Adresse eines Besuchers | `9074a9fa-cloudflared` |
 | Späteste Heimkehr | Kämst du später an, fährst du am nächsten Tag zurück | 23:00 |
 | Hotel, Höchstpreis | Je Nacht für ein Zimmer mit einer Person, 0 = kein Höchstpreis | 150 € |
 | Hotel, Sterne | Mindestens so viele, 0 = egal | 3 |
